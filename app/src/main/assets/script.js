@@ -569,7 +569,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const DEFAULT_STORE_NAME = "Rocky Hijab";
     const STAFF_DAILY_NOTE_DOC_ID = "__staff_daily_home_note";
     const ADMIN_DAILY_TARGET_DEFAULT = 2500000;
-    const ADMIN_STATUS_DURATION_MS = 10000;
+    const ADMIN_STATUS_DURATION_MS = 30000;
+    const ADMIN_STATUS_SOUND_MS = 10000;
     const PAID_QRIS_STATUSES = new Set(['settlement', 'capture', 'paid', 'success', 'lunas']);
     const DEFAULT_RECEIPT_TEXT_SETTINGS = {
         storeName: 'ROCKY HIJAB',
@@ -599,7 +600,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let qrisVoiceTimer = null;
     let adminStatusOverlayTimer = null;
     let adminStatusProgressInterval = null;
-    let adminStatusVoiceTimer = null;
+    let adminStatusSoundTimer = null;
+    let markasAudioFallbackEl = null;
     let cachedTargetSettingsRows = [];
     let cachedActiveTargetUsers = new Set();
     let cachedTargetMetaAtMs = 0;
@@ -1116,7 +1118,7 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
     if (testAdminStatusBtn) {
         testAdminStatusBtn.addEventListener('click', () => {
             displayAdminStatusPopup({
-                note: 'Tes update status dari Admin: promo spesial hari ini aktif di toko!',
+                note: 'Tes pesan dari Markas: info operasional toko hari ini aktif!',
                 updatedByName: 'Admin',
                 updatedAtMs: Date.now()
             });
@@ -2043,6 +2045,86 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         }
     }
 
+    function playMarkasStatusAudio() {
+        stopMarkasStatusAudio();
+        const maxSecs = ADMIN_STATUS_SOUND_MS / 1000;
+        const scheduleHardStop = () => {
+            if (adminStatusSoundTimer) clearTimeout(adminStatusSoundTimer);
+            adminStatusSoundTimer = setTimeout(() => {
+                stopMarkasStatusAudio();
+            }, ADMIN_STATUS_SOUND_MS);
+        };
+        const bindTimeCap = (audioEl) => {
+            if (!audioEl || audioEl.dataset?.capped === '1') return;
+            try {
+                if (audioEl.dataset) audioEl.dataset.capped = '1';
+                audioEl.addEventListener('timeupdate', () => {
+                    if (audioEl.currentTime >= maxSecs) {
+                        stopMarkasStatusAudio();
+                    }
+                });
+            } catch (e) {}
+        };
+        const playEl = (audioEl, allowFallback) => {
+            if (!audioEl) return false;
+            try {
+                audioEl.loop = false;
+                audioEl.currentTime = 0;
+                bindTimeCap(audioEl);
+                const p = audioEl.play();
+                scheduleHardStop();
+                if (p !== undefined) {
+                    p.catch((err) => {
+                        console.warn('[DeX Display] Gagal putar markas_status.mp3:', err);
+                        if (allowFallback) {
+                            if (!markasAudioFallbackEl) {
+                                markasAudioFallbackEl = new Audio('markas_status.mp3');
+                            }
+                            if (!playEl(markasAudioFallbackEl, false)) {
+                                playCashierChime();
+                            }
+                        } else {
+                            playCashierChime();
+                        }
+                    });
+                }
+                return true;
+            } catch (e) {
+                return false;
+            }
+        };
+
+        const el = document.getElementById('markasStatusAudio');
+        if (!playEl(el, true)) {
+            if (!markasAudioFallbackEl) {
+                markasAudioFallbackEl = new Audio('markas_status.mp3');
+            }
+            if (!playEl(markasAudioFallbackEl, false)) {
+                playCashierChime();
+            }
+        }
+    }
+
+    function stopMarkasStatusAudio() {
+        if (adminStatusSoundTimer) {
+            clearTimeout(adminStatusSoundTimer);
+            adminStatusSoundTimer = null;
+        }
+        try {
+            const el = document.getElementById('markasStatusAudio');
+            if (el) {
+                el.pause();
+                el.currentTime = 0;
+            }
+        } catch (e) {}
+        try {
+            if (markasAudioFallbackEl) {
+                markasAudioFallbackEl.pause();
+                markasAudioFallbackEl.currentTime = 0;
+            }
+        } catch (e) {}
+    }
+
     function displayAdminStatusPopup(data) {
         const overlay = document.getElementById('adminStatusOverlay');
         const msgEl = document.getElementById('adminStatusMessage');
@@ -2058,19 +2140,7 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         if (msgEl) msgEl.textContent = noteText;
         if (metaEl) metaEl.textContent = `Dari ${updater} • ${timeStr}`;
 
-        playCashierChime();
-
-        const hasUrl = /https?:\/\/\S+/i.test(noteText);
-        const nonUrlText = noteText.replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim();
-        const spokenAdminText = nonUrlText
-            ? `Update status dari Admin. ${nonUrlText.slice(0, 180)}`
-            : (hasUrl ? 'Ada update status baru dari Admin' : 'Update status baru dari Admin');
-
-        if (adminStatusVoiceTimer) clearTimeout(adminStatusVoiceTimer);
-        adminStatusVoiceTimer = setTimeout(() => {
-            speakGoogleVoice(spokenAdminText);
-        }, 700);
-
+        playMarkasStatusAudio();
         overlay.classList.remove('hidden');
 
         if (adminStatusOverlayTimer) clearTimeout(adminStatusOverlayTimer);
@@ -2108,10 +2178,7 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
             clearInterval(adminStatusProgressInterval);
             adminStatusProgressInterval = null;
         }
-        if (adminStatusVoiceTimer) {
-            clearTimeout(adminStatusVoiceTimer);
-            adminStatusVoiceTimer = null;
-        }
+        stopMarkasStatusAudio();
     }
 
     function playQrisSuccessSfx() {

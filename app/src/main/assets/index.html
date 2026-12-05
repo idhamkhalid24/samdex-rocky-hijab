@@ -68,7 +68,7 @@
             <button id="checkPrinterBtn" type="button" class="test-printer-btn">🖨️ Cek Printer</button>
             <button id="testPrintBtn" type="button" class="test-print-sample-btn">🧾 Tes Cetak Struk</button>
         </div>
-        <button id="testAdminStatusBtn" type="button" class="test-status-btn">📢 Tes Update Status Admin (10 dtk)</button>
+        <button id="testAdminStatusBtn" type="button" class="test-status-btn">📢 Tes Pesan Dari Markas (30 dtk)</button>
         
         <div class="instructions">
             <h3>Cara Kerja:</h3>
@@ -77,7 +77,7 @@
                 <li>Layar akan dipaksa menyala terus (Wake Lock aktif).</li>
                 <li>Untuk keluar, tekan tombol <b>ESC</b> atau tap layar dan klik <b>"Tutup"</b>.</li>
                 <li><b>Realtime QRIS &amp; EDC:</b> Saat kasir staf selesai transaksi QRIS, EDC/Transfer, maupun PPOB/ZidStore, notifikasi langsung muncul di layar ini!</li>
-                <li><b>Update Status Admin:</b> Saat Admin menekan tombol Update Status, pengumuman muncul otomatis selama 10 detik lalu hilang sendiri.</li>
+                <li><b>Pesan Dari Markas:</b> Saat Admin menekan tombol Update Status, pengumuman muncul otomatis selama 30 detik (sound 10 detik) lalu hilang sendiri.</li>
                 <li><b>Target Omzet Harian:</b> Bar &amp; persentase target tampil rapi di tepi atas tanpa menutupi slideshow.</li>
                 <li><b>Cetak Struk Otomatis:</b> Jika printer Bluetooth (RPP02N-FF57 / printer kasir) terpasang &amp; aktif, struk otomatis tercetak saat transaksi QRIS, EDC, atau PPOB/ZidStore berhasil (format mengikuti Admin Online &amp; Staff).</li>
                 <li><b>Sinkron Admin:</b> Nama toko &amp; teks struk otomatis mengikuti pengaturan Admin Online.</li>
@@ -172,7 +172,7 @@
         </div>
     </div>
 
-    <!-- Overlay Update Status Admin (Auto Hilang 10 Detik) -->
+    <!-- Overlay Pesan Dari Markas (Auto Hilang 30 Detik) -->
     <div id="adminStatusOverlay" class="admin-status-overlay hidden">
         <div class="admin-status-modal">
             <button id="adminStatusCloseBtn" class="qris-dex-close" type="button" aria-label="Tutup">×</button>
@@ -182,7 +182,7 @@
                     <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>
                 </svg>
             </div>
-            <div class="admin-status-tag">UPDATE STATUS ADMIN</div>
+            <div class="admin-status-tag">PESAN DARI MARKAS</div>
             <div id="adminStatusMessage" class="admin-status-message">-</div>
             <div id="adminStatusMeta" class="admin-status-meta">Pesan dari Admin</div>
             <div class="qris-dex-timer-bar">
@@ -191,8 +191,9 @@
         </div>
     </div>
 
-    <!-- Audio Sound Effect Notifikasi QRIS Sukses -->
+    <!-- Audio Sound Effect Notifikasi QRIS & Pesan Dari Markas -->
     <audio id="qrisSfxAudio" src="qris_success.mp3" preload="auto"></audio>
+    <audio id="markasStatusAudio" src="markas_status.mp3" preload="auto"></audio>
 
     <!-- Script Supabase dan Script Utama -->
     <script src="supabase.js"></script>
