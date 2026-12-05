@@ -466,6 +466,12 @@ document.addEventListener('DOMContentLoaded', () => {
         setupPanel.classList.remove('hidden');
         slideshowArea.classList.remove('show-ui');
         window.__samdexSlideshowRunning = false;
+        try {
+            const bridge = getAndroidBridge();
+            if (bridge && typeof bridge.applyPendingOtaIfReady === 'function') {
+                bridge.applyPendingOtaIfReady();
+            }
+        } catch (e) {}
 
         if (document.fullscreenElement) {
             document.exitFullscreen().catch(err => console.log(err));
