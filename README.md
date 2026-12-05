@@ -1,1 +1,0 @@
-# samdex-rocky-hijab
