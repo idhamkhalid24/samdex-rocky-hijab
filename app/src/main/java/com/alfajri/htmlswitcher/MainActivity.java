@@ -931,7 +931,7 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 File tempZip = new File(getCacheDir(), "github_ota.zip");
-                File staging = new File(getCacheDir(), "github_ota_staging");
+                File staging = new File(getFilesDir(), "github_ota_staging");
                 try {
                     String link = normalizeUrl(rawLink);
                     GithubInfo github = parseGithub(link);
@@ -963,11 +963,13 @@ public class MainActivity extends Activity {
                     }
 
                     if (chosenBranch == null || remoteSha == null) {
+                        android.util.Log.i("SamdexOTA", "GitHub branch/SHA tidak terbaca, pakai aset lokal.");
                         return;
                     }
 
                     String lastSha = prefs.getString(PREF_GITHUB_LAST_SHA, "");
                     if (remoteSha.equals(lastSha)) {
+                        android.util.Log.i("SamdexOTA", "Aset GitHub sudah sinkron pada commit " + remoteSha);
                         setStatus("Aset GitHub sudah versi terbaru");
                         return;
                     }
@@ -976,10 +978,10 @@ public class MainActivity extends Activity {
                             + "/archive/refs/heads/" + chosenBranch + ".zip";
                     downloadToFile(zipUrl, tempZip);
 
-                    clearDirectory(staging);
                     unzipZipToDirectory(tempZip, staging);
                     File remoteAssetsRoot = locateExtractedAssetsRoot(staging);
                     if (remoteAssetsRoot == null) {
+                        android.util.Log.w("SamdexOTA", "Folder assets tidak ditemukan di arsip GitHub.");
                         return;
                     }
 
@@ -1016,6 +1018,7 @@ public class MainActivity extends Activity {
 
                     if (!anyChangedFromActive) {
                         prefs.edit().putString(PREF_GITHUB_LAST_SHA, remoteSha).apply();
+                        android.util.Log.i("SamdexOTA", "Aset lokal identik dengan GitHub commit " + remoteSha);
                         setStatus("Aset lokal sama dengan GitHub");
                         return;
                     }
@@ -1034,6 +1037,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     prefs.edit().putString(PREF_GITHUB_LAST_SHA, remoteSha).apply();
+                    android.util.Log.i("SamdexOTA", "Update OTA diterapkan (" + overrideFiles.size() + " file) commit " + remoteSha);
 
                     mainHandler.post(new Runnable() {
                         @Override
@@ -1062,12 +1066,13 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (Exception e) {
+                    android.util.Log.w("SamdexOTA", "Cek update GitHub dilewati: " + e.getMessage());
                     setStatus("Cek update GitHub dilewati: " + e.getMessage());
                 } finally {
                     githubSyncInFlight = false;
                     try {
                         if (tempZip.exists()) tempZip.delete();
-                        if (staging.exists()) clearDirectory(staging);
+                        if (staging.exists()) deleteRecursively(staging);
                     } catch (Exception ignored) {
                     }
                 }
