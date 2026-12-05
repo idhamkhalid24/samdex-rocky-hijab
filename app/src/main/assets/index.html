@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Display Produk DeX</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Panel Pengaturan -->
+    <div id="setupPanel" class="panel">
+        <h1>⚙️ Pengaturan Display Produk</h1>
+        <div id="realtimeStatusBadge" class="realtime-status-bar status-connecting">
+            ⏳ Menghubungkan ke server Kasir &amp; Admin...
+        </div>
+        <div id="printerStatusBadge" class="realtime-status-bar status-connecting">
+            🖨️ Mengecek status printer Bluetooth...
+        </div>
+        
+        <div class="input-group">
+            <label for="mediaFiles">1. Pilih Foto & Video Produk:</label>
+            <input type="file" id="mediaFiles" accept="image/*,video/*" multiple>
+            <span id="mediaStatus" class="status-text"></span>
+            <small>Pilih banyak file sekaligus (Tahan layar / Ctrl+Click).</small>
+        </div>
+
+        <div class="input-group">
+            <label for="photoDuration">2. Durasi Tampil Foto (detik):</label>
+            <input type="number" id="photoDuration" value="5" min="1">
+        </div>
+
+        <div class="input-group">
+            <label for="audioFiles">3. Pilih Musik Background (Playlist MP3):</label>
+            <input type="file" id="audioFiles" accept="audio/*" multiple>
+            <span id="audioStatus" class="status-text"></span>
+        </div>
+
+        <div class="input-group">
+            <label for="bgFile">4. Pengisi Area Kosong (Kiri & Kanan):</label>
+            <input type="file" id="bgFile" accept="image/*,video/*">
+            <span id="bgStatus" class="status-text"></span>
+            <small><b>DESAIN POTRET (9:16).</b> File lu bakal dikloning ke kiri dan kanan layar secara presisi tanpa numpuk.</small>
+        </div>
+
+        <div class="input-group checkbox-group">
+            <input type="checkbox" id="muteVideo" checked>
+            <label for="muteVideo">Mute Suara Video Produk</label>
+        </div>
+
+        <div class="input-group checkbox-group">
+            <input type="checkbox" id="enableEdcNotif" checked>
+            <label for="enableEdcNotif">Notifikasi Pembayaran EDC / Transfer</label>
+        </div>
+
+        <div class="input-group checkbox-group">
+            <input type="checkbox" id="autoPrintReceipt" checked>
+            <label for="autoPrintReceipt">Cetak Struk Otomatis (QRIS, EDC, PPOB &amp; ZidStore)</label>
+        </div>
+
+        <button id="startBtn" disabled>Mulai Slideshow</button>
+        <button id="resetBtn">🗑️ Hapus Data Tersimpan</button>
+        <div class="test-btn-row">
+            <button id="testQrisDexBtn" type="button" class="test-qris-btn">🔔 Tes QRIS</button>
+            <button id="testEdcDexBtn" type="button" class="test-edc-btn">💳 Tes EDC</button>
+        </div>
+        <div class="test-btn-row">
+            <button id="checkPrinterBtn" type="button" class="test-printer-btn">🖨️ Cek Printer</button>
+            <button id="testPrintBtn" type="button" class="test-print-sample-btn">🧾 Tes Cetak Struk</button>
+        </div>
+        <button id="testAdminStatusBtn" type="button" class="test-status-btn">📢 Tes Update Status Admin (10 dtk)</button>
+        
+        <div class="instructions">
+            <h3>Cara Kerja:</h3>
+            <ul>
+                <li>File yang dipilih otomatis tersimpan di memori. Besok lu tinggal klik Mulai aja!</li>
+                <li>Layar akan dipaksa menyala terus (Wake Lock aktif).</li>
+                <li>Untuk keluar, tekan tombol <b>ESC</b> atau tap layar dan klik <b>"Tutup"</b>.</li>
+                <li><b>Realtime QRIS &amp; EDC:</b> Saat kasir staf selesai transaksi QRIS, EDC/Transfer, maupun PPOB/ZidStore, notifikasi langsung muncul di layar ini!</li>
+                <li><b>Update Status Admin:</b> Saat Admin menekan tombol Update Status, pengumuman muncul otomatis selama 10 detik lalu hilang sendiri.</li>
+                <li><b>Target Omzet Harian:</b> Bar &amp; persentase target tampil rapi di tepi atas tanpa menutupi slideshow.</li>
+                <li><b>Cetak Struk Otomatis:</b> Jika printer Bluetooth (RPP02N-FF57 / printer kasir) terpasang &amp; aktif, struk otomatis tercetak saat transaksi QRIS, EDC, atau PPOB/ZidStore berhasil (format mengikuti Admin Online &amp; Staff).</li>
+                <li><b>Sinkron Admin:</b> Nama toko &amp; teks struk otomatis mengikuti pengaturan Admin Online.</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Area Slideshow (Sistem Flexbox) -->
+    <div id="slideshowArea" class="hidden">
+        <!-- Bar Target Omzet Harian (Hanya Bar & Persentase di Tepi Atas, Tidak Menghalangi Slideshow) -->
+        <div id="dailyTargetBar" class="daily-target-bar" aria-label="Target Omzet Harian">
+            <div class="target-bar-track">
+                <div id="dailyTargetFill" class="target-bar-fill"></div>
+            </div>
+            <span id="dailyTargetPercent" class="target-bar-percent">0%</span>
+        </div>
+
+        <div id="slideshowStage" class="slideshow-stage">
+            <!-- Sidebar Kiri -->
+            <div id="bgLeftContainer" class="side-bg hidden">
+                <img id="bgLeftImg" class="bg-media hidden" alt="Bg Kiri">
+                <video id="bgLeftVid" class="bg-media hidden" muted loop playsinline></video>
+            </div>
+
+            <!-- Tengah (Produk Utama) -->
+            <div id="centerMediaContainer" class="center-media-container">
+                <img id="imageDisplay" class="media-element hidden" alt="Produk Foto">
+                <video id="videoDisplay" class="media-element hidden" playsinline></video>
+            </div>
+
+            <!-- Sidebar Kanan -->
+            <div id="bgRightContainer" class="side-bg hidden">
+                <img id="bgRightImg" class="bg-media hidden" alt="Bg Kanan">
+                <video id="bgRightVid" class="bg-media hidden" muted loop playsinline></video>
+            </div>
+
+            <!-- Tombol Navigasi/UI (Melayang di atas) -->
+            <div id="slideshowControls">
+                <button id="pauseBtn" class="ctrl-btn">⏸ Pause</button>
+                <button id="closeBtn" class="ctrl-btn">❌ Tutup</button>
+            </div>
+            
+            <button id="prevBtn" class="nav-btn left-nav">❮</button>
+            <button id="nextBtn" class="nav-btn right-nav">❯</button>
+        </div>
+    </div>
+
+    <!-- Overlay Notifikasi QRIS Sukses di Layar DeX -->
+    <div id="qrisSuccessOverlay" class="qris-dex-overlay hidden">
+        <div class="qris-dex-modal">
+            <button id="qrisDexCloseBtn" class="qris-dex-close" type="button" aria-label="Tutup">×</button>
+            <div class="qris-dex-badge">
+                <svg viewBox="0 0 24 24" class="qris-dex-icon" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+            </div>
+            <div id="qrisDexTag" class="qris-dex-tag">PEMBAYARAN QRIS BERHASIL</div>
+            <div id="qrisDexAmount" class="qris-dex-amount">Rp 0</div>
+            <div class="qris-dex-divider"></div>
+            <div class="qris-dex-detail">
+                <div class="qris-dex-row">
+                    <span class="label">Status</span>
+                    <span id="qrisDexStatus" class="val green">Payment successful</span>
+                </div>
+                <div class="qris-dex-row" id="qrisDexMethodRow">
+                    <span class="label">Metode</span>
+                    <span id="qrisDexMethod" class="val">QRIS Barcode</span>
+                </div>
+                <div class="qris-dex-row" id="qrisDexKasirRow">
+                    <span class="label">Kasir</span>
+                    <span id="qrisDexKasir" class="val">-</span>
+                </div>
+                <div class="qris-dex-row hidden" id="qrisDexNoteRow">
+                    <span class="label">Keterangan</span>
+                    <span id="qrisDexNote" class="val note-val">-</span>
+                </div>
+                <div class="qris-dex-row" id="qrisDexTimeRow">
+                    <span class="label">Waktu</span>
+                    <span id="qrisDexTime" class="val">-</span>
+                </div>
+                <div class="qris-dex-row" id="qrisDexOrderRow">
+                    <span id="qrisDexOrderLabel" class="label">Order ID</span>
+                    <span id="qrisDexOrderId" class="val code">-</span>
+                </div>
+            </div>
+            <div id="qrisDexThanks" class="qris-dex-thanks">
+                Terima Kasih Telah Berbelanja di Rocky Hijab
+            </div>
+            <div class="qris-dex-timer-bar">
+                <div id="qrisDexProgress" class="qris-dex-progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Overlay Update Status Admin (Auto Hilang 10 Detik) -->
+    <div id="adminStatusOverlay" class="admin-status-overlay hidden">
+        <div class="admin-status-modal">
+            <button id="adminStatusCloseBtn" class="qris-dex-close" type="button" aria-label="Tutup">×</button>
+            <div class="admin-status-badge">
+                <svg viewBox="0 0 24 24" class="admin-status-icon" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 11l18-5v12L3 13v-2z"></path>
+                    <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>
+                </svg>
+            </div>
+            <div class="admin-status-tag">UPDATE STATUS ADMIN</div>
+            <div id="adminStatusMessage" class="admin-status-message">-</div>
+            <div id="adminStatusMeta" class="admin-status-meta">Pesan dari Admin</div>
+            <div class="qris-dex-timer-bar">
+                <div id="adminStatusProgress" class="admin-status-progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audio Sound Effect Notifikasi QRIS Sukses -->
+    <audio id="qrisSfxAudio" src="qris_success.mp3" preload="auto"></audio>
+
+    <!-- Script Supabase dan Script Utama -->
+    <script src="supabase.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>

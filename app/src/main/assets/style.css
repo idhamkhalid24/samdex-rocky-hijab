@@ -1,0 +1,773 @@
+* {
+    box-sizing: border-box;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #121212;
+    color: #ffffff;
+    overflow: hidden;
+}
+
+/* Panel Setup Styling */
+.panel {
+    max-width: 600px;
+    margin: 30px auto;
+    padding: 30px;
+    background: #1e1e1e;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.panel h1 {
+    text-align: center;
+    margin-top: 0;
+    margin-bottom: 14px;
+    color: #4da6ff;
+}
+
+.realtime-status-bar {
+    text-align: center;
+    font-size: 0.9em;
+    font-weight: 700;
+    padding: 8px 12px;
+    border-radius: 8px;
+    margin-bottom: 10px;
+    border: 1px solid transparent;
+}
+
+#printerStatusBadge {
+    margin-bottom: 20px;
+}
+
+.realtime-status-bar.status-connecting {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.4);
+    color: #fbbf24;
+}
+
+.realtime-status-bar.status-connected {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #34d399;
+}
+
+.realtime-status-bar.status-error {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #f87171;
+}
+
+.input-group {
+    margin-bottom: 20px;
+}
+
+.input-group label {
+    display: block;
+    font-weight: bold;
+    margin-bottom: 8px;
+    font-size: 1.1em;
+}
+
+.input-group input[type="file"],
+.input-group input[type="number"] {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #333;
+    background: #2a2a2a;
+    color: #fff;
+    border-radius: 6px;
+    font-size: 1em;
+}
+
+.input-group small {
+    display: block;
+    color: #888;
+    margin-top: 5px;
+}
+
+/* Status Tersimpan */
+.status-text {
+    color: #28a745;
+    display: block;
+    margin-top: 8px;
+    font-weight: 600;
+    font-size: 0.9em;
+}
+
+.checkbox-group {
+    display: flex;
+    align-items: center;
+}
+
+.checkbox-group input {
+    margin-right: 10px;
+    width: 20px;
+    height: 20px;
+}
+
+.checkbox-group label {
+    margin-bottom: 0;
+}
+
+button#startBtn {
+    width: 100%;
+    padding: 15px;
+    font-size: 1.2em;
+    font-weight: bold;
+    background-color: #007bff;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+}
+
+button#startBtn:hover:not(:disabled) {
+    background-color: #0056b3;
+}
+
+button#startBtn:disabled {
+    background-color: #555;
+    cursor: not-allowed;
+}
+
+button#resetBtn {
+    width: 100%;
+    padding: 12px;
+    font-size: 1em;
+    font-weight: bold;
+    background-color: #dc3545;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+    margin-top: 15px;
+}
+
+button#resetBtn:hover {
+    background-color: #c82333;
+}
+
+.instructions {
+    margin-top: 30px;
+    padding-top: 20px;
+    border-top: 1px solid #333;
+    font-size: 0.9em;
+    color: #ccc;
+}
+
+/* --- SLIDESHOW AREA (FLEXBOX LAYOUT) --- */
+#slideshowArea {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: #000;
+    z-index: 1000;
+    
+    display: flex; 
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.daily-target-bar {
+    width: 100%;
+    height: 26px;
+    padding: 0 14px;
+    background: #070b12;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    z-index: 1002;
+}
+
+.target-bar-track {
+    flex: 1;
+    min-width: 0;
+    height: 8px;
+    background: rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.target-bar-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2563eb 0%, #10b981 100%);
+    transition: width 0.45s ease;
+}
+
+.daily-target-bar.reached .target-bar-fill {
+    background: linear-gradient(90deg, #10b981 0%, #22c55e 100%);
+    box-shadow: 0 0 10px rgba(34, 197, 94, 0.55);
+}
+
+.target-bar-percent {
+    font-size: 12px;
+    font-weight: 800;
+    color: #e2e8f0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    line-height: 1;
+}
+
+.daily-target-bar.reached .target-bar-percent {
+    color: #4ade80;
+}
+
+.slideshow-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    background-color: #000;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* Container untuk Pinggiran (Kiri & Kanan) */
+.side-bg {
+    flex: 1; 
+    height: 100%;
+    background-color: #000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+}
+
+.bg-media {
+    width: 100%;
+    height: 100%;
+    object-fit: fill; 
+}
+
+/* Container untuk Produk Utama (Tengah) */
+.center-media-container {
+    flex: 0 0 auto; 
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background-color: #000;
+    position: relative;
+    z-index: 10;
+}
+
+.media-element {
+    max-height: 100%;
+    height: 100%;
+    width: auto;
+    max-width: 100vw;
+    object-fit: contain; 
+}
+/* --------------------------------------- */
+
+/* Slideshow Controls */
+#slideshowControls {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    z-index: 1010;
+    display: flex;
+    gap: 15px;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s, visibility 0.3s;
+}
+
+.ctrl-btn {
+    background: rgba(0, 0, 0, 0.6);
+    color: white;
+    border: 1px solid #fff;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 1.2em;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.3s, transform 0.1s;
+}
+
+.ctrl-btn:hover {
+    background: rgba(0, 0, 0, 0.9);
+}
+
+.ctrl-btn:active {
+    transform: scale(0.95);
+}
+
+#closeBtn {
+    background: rgba(255, 0, 0, 0.6);
+    border-color: transparent;
+}
+
+#closeBtn:hover {
+    background: rgba(255, 0, 0, 1);
+}
+
+/* Navigation Buttons */
+.nav-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    background: rgba(0, 0, 0, 0.3);
+    color: white;
+    border: none;
+    padding: 20px 15px;
+    font-size: 2.5em;
+    cursor: pointer;
+    z-index: 1005;
+    border-radius: 8px;
+    opacity: 0;
+    visibility: hidden;
+    transition: background 0.3s, opacity 0.3s, visibility 0.3s;
+}
+
+.nav-btn:hover {
+    background: rgba(0, 0, 0, 0.8);
+}
+
+.left-nav {
+    left: 20px;
+}
+
+.right-nav {
+    right: 20px;
+}
+
+/* Tampilkan tombol saat class 'show-ui' aktif */
+#slideshowArea.show-ui #slideshowControls,
+#slideshowArea.show-ui .nav-btn {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* Tombol Tes QRIS & EDC di Panel Pengaturan */
+.test-btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.test-qris-btn,
+.test-edc-btn,
+.test-printer-btn,
+.test-print-sample-btn,
+.test-status-btn {
+    width: 100%;
+    padding: 12px;
+    font-size: 1em;
+    font-weight: bold;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: transform 0.2s, background 0.3s;
+}
+
+.test-status-btn {
+    margin-top: 10px;
+    background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+}
+
+.test-status-btn:hover {
+    transform: scale(1.01);
+    background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+}
+
+.test-qris-btn {
+    background: linear-gradient(135deg, #0060af 0%, #004482 100%);
+}
+
+.test-qris-btn:hover {
+    transform: scale(1.02);
+    background: linear-gradient(135deg, #004f93 0%, #003666 100%);
+}
+
+.test-edc-btn {
+    background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+}
+
+.test-edc-btn:hover {
+    transform: scale(1.02);
+    background: linear-gradient(135deg, #c2410c 0%, #9a3412 100%);
+}
+
+.test-printer-btn {
+    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+}
+
+.test-printer-btn:hover {
+    transform: scale(1.02);
+    background: linear-gradient(135deg, #047857 0%, #065f46 100%);
+}
+
+.test-print-sample-btn {
+    background: linear-gradient(135deg, #475569 0%, #334155 100%);
+}
+
+.test-print-sample-btn:hover {
+    transform: scale(1.02);
+    background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
+}
+
+.test-qris-btn:active,
+.test-edc-btn:active,
+.test-printer-btn:active,
+.test-print-sample-btn:active,
+.test-status-btn:active {
+    transform: scale(0.98);
+}
+
+/* ============================================================
+   QRIS SUCCESS NOTIFICATION OVERLAY (SAMSUNG DEX / DESKTOP)
+   THEME: BCA PUTIH - BIRU
+   ============================================================ */
+.qris-dex-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0, 32, 70, 0.72);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    animation: qrisFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes qrisFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.qris-dex-modal {
+    position: relative;
+    width: min(92vw, 560px);
+    background: #ffffff;
+    border: 2px solid #0060af;
+    box-shadow: 0 25px 80px rgba(0, 48, 110, 0.28), 0 4px 24px rgba(0, 0, 0, 0.08);
+    border-radius: 28px;
+    padding: 38px 36px 28px;
+    text-align: center;
+    color: #0f172a;
+    animation: qrisModalPop 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    overflow: hidden;
+}
+
+@keyframes qrisModalPop {
+    0% { transform: scale(0.65); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+.qris-dex-close {
+    position: absolute;
+    top: 16px;
+    right: 18px;
+    width: 38px;
+    height: 38px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 50%;
+    color: #64748b;
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    z-index: 10;
+}
+
+.qris-dex-close:hover {
+    background: #ef4444;
+    border-color: #ef4444;
+    color: #ffffff;
+    transform: scale(1.08);
+}
+
+.qris-dex-badge {
+    width: 82px;
+    height: 82px;
+    margin: 0 auto 16px;
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: none;
+    animation: qrisBadgePulse 2s infinite ease-in-out;
+}
+
+@keyframes qrisBadgePulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+}
+
+.qris-dex-icon {
+    width: 44px;
+    height: 44px;
+    stroke: #ffffff;
+}
+
+.qris-dex-tag {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: #0060af;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+
+.qris-dex-amount {
+    font-size: clamp(38px, 6vw, 54px);
+    font-weight: 950;
+    color: #000000;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    margin: 4px 0 16px;
+    text-shadow: none;
+}
+
+.qris-dex-divider {
+    height: 1.5px;
+    background: linear-gradient(90deg, transparent, rgba(0, 96, 175, 0.2), transparent);
+    margin: 16px auto;
+    width: 85%;
+}
+
+.qris-dex-detail {
+    background: #f4f8fc;
+    border: 1px solid #dce8f5;
+    border-radius: 16px;
+    padding: 12px 20px;
+    margin: 0 auto 18px;
+    max-width: 420px;
+    text-align: left;
+}
+
+.qris-dex-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    font-size: 14px;
+}
+
+.qris-dex-row .label {
+    color: #64748b;
+    font-weight: 600;
+}
+
+.qris-dex-row .val {
+    color: #0f172a;
+    font-weight: 800;
+}
+
+.qris-dex-row .val.green {
+    color: #0060af;
+    background: #e0f2fe;
+    padding: 3px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+}
+
+.qris-dex-row .val.code {
+    font-family: monospace;
+    font-size: 12px;
+    color: #475569;
+    background: #e2e8f0;
+    padding: 2px 8px;
+    border-radius: 4px;
+    max-width: 65%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.qris-dex-row .val.note-val {
+    max-width: 65%;
+    text-align: right;
+    word-break: break-word;
+    font-size: 13px;
+}
+
+/* Varian Tema EDC / Transfer */
+.qris-dex-overlay.is-edc {
+    background: rgba(67, 20, 7, 0.72);
+}
+
+.qris-dex-overlay.is-edc .qris-dex-modal {
+    border-color: #ea580c;
+    box-shadow: 0 25px 80px rgba(154, 52, 18, 0.28), 0 4px 24px rgba(0, 0, 0, 0.08);
+}
+
+.qris-dex-overlay.is-edc .qris-dex-tag {
+    color: #c2410c;
+}
+
+.qris-dex-overlay.is-edc .qris-dex-divider {
+    background: linear-gradient(90deg, transparent, rgba(234, 88, 12, 0.25), transparent);
+}
+
+.qris-dex-overlay.is-edc .qris-dex-detail {
+    background: #fff7ed;
+    border-color: #fed7aa;
+}
+
+.qris-dex-overlay.is-edc .qris-dex-row .val.green {
+    color: #c2410c;
+    background: #ffedd5;
+}
+
+.qris-dex-overlay.is-edc .qris-dex-thanks {
+    color: #9a3412;
+}
+
+.qris-dex-overlay.is-edc .qris-dex-progress {
+    background: linear-gradient(90deg, #ea580c, #f97316);
+}
+
+.qris-dex-thanks {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1e3a8a;
+    letter-spacing: 0.01em;
+    margin-bottom: 20px;
+}
+
+.qris-dex-timer-bar {
+    width: 100%;
+    height: 5px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 10px;
+}
+
+.qris-dex-progress {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #0060af, #2563eb);
+    border-radius: 999px;
+    transform-origin: left;
+    transition: width 0.1s linear;
+}
+
+/* ============================================================
+   ADMIN UPDATE STATUS OVERLAY (AUTO HIDE 10 DETIK)
+   ============================================================ */
+.admin-status-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(6, 44, 34, 0.72);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    animation: qrisFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.admin-status-modal {
+    position: relative;
+    width: min(92vw, 600px);
+    background: #ffffff;
+    border: 2px solid #0d9488;
+    box-shadow: 0 25px 80px rgba(13, 148, 136, 0.28), 0 4px 24px rgba(0, 0, 0, 0.08);
+    border-radius: 26px;
+    padding: 34px 32px 26px;
+    text-align: center;
+    color: #0f172a;
+    animation: qrisModalPop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    overflow: hidden;
+}
+
+.admin-status-badge {
+    width: 74px;
+    height: 74px;
+    margin: 0 auto 14px;
+    background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: qrisBadgePulse 2s infinite ease-in-out;
+}
+
+.admin-status-icon {
+    width: 38px;
+    height: 38px;
+    stroke: #ffffff;
+}
+
+.admin-status-tag {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: #0f766e;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+}
+
+.admin-status-message {
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    border-radius: 16px;
+    padding: 18px 20px;
+    margin: 0 auto 14px;
+    font-size: clamp(20px, 3vw, 28px);
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 45vh;
+    overflow-y: auto;
+}
+
+.admin-status-meta {
+    font-size: 13px;
+    font-weight: 600;
+    color: #64748b;
+    margin-bottom: 18px;
+}
+
+.admin-status-progress {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #0d9488, #10b981);
+    border-radius: 999px;
+    transform-origin: left;
+    transition: width 0.1s linear;
+}

@@ -1,0 +1,2215 @@
+document.addEventListener('DOMContentLoaded', () => {
+    // Input Elements
+    const fileInput = document.getElementById('mediaFiles');
+    const durationInput = document.getElementById('photoDuration');
+    const audioInput = document.getElementById('audioFiles');
+    const bgInput = document.getElementById('bgFile'); 
+    const muteCheckbox = document.getElementById('muteVideo');
+    const enableEdcCheckbox = document.getElementById('enableEdcNotif');
+    const autoPrintCheckbox = document.getElementById('autoPrintReceipt');
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    
+    // Status Text
+    const mediaStatus = document.getElementById('mediaStatus');
+    const audioStatus = document.getElementById('audioStatus');
+    const bgStatus = document.getElementById('bgStatus');
+
+    // UI Elements
+    const setupPanel = document.getElementById('setupPanel');
+    const slideshowArea = document.getElementById('slideshowArea');
+    const imageDisplay = document.getElementById('imageDisplay');
+    const videoDisplay = document.getElementById('videoDisplay');
+    
+    // Background Elements
+    const bgLeftContainer = document.getElementById('bgLeftContainer');
+    const bgRightContainer = document.getElementById('bgRightContainer');
+    const bgLeftImg = document.getElementById('bgLeftImg');
+    const bgRightImg = document.getElementById('bgRightImg');
+    const bgLeftVid = document.getElementById('bgLeftVid');
+    const bgRightVid = document.getElementById('bgRightVid');
+
+    // Controls
+    const closeBtn = document.getElementById('closeBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+
+    // State Variables
+    let mediaFiles = [];
+    let audioFilesList = [];
+    let customBgFile = null;
+    let currentIndex = 0;
+    let currentAudioIndex = 0;
+    let timer = null;
+    let wakeLock = null;
+    let isPaused = false;
+    let bgAudio = new Audio();
+
+    // ==========================================
+    // INDEXEDDB SETUP (AUTO-SAVE FITUR)
+    // ==========================================
+    const DB_NAME = 'RockySignageDB';
+    const STORE_NAME = 'filesStore';
+    let db;
+
+    const request = indexedDB.open(DB_NAME, 1);
+    
+    request.onupgradeneeded = (e) => {
+        db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME);
+        }
+    };
+    
+    request.onsuccess = (e) => {
+        db = e.target.result;
+        loadSavedData();
+    };
+    
+    request.onerror = (e) => {
+        console.error("Gagal buka IndexedDB", e);
+    };
+
+    function saveToDB(key, value) {
+        if (!db) return;
+        try {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(value, key);
+        } catch (err) {
+            console.log("Gagal save ke DB:", err);
+        }
+    }
+
+    function getFromDB(key) {
+        return new Promise((resolve) => {
+            if (!db) return resolve(null);
+            try {
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const req = tx.objectStore(STORE_NAME).get(key);
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            } catch (err) {
+                resolve(null);
+            }
+        });
+    }
+
+    async function loadSavedData() {
+        try {
+            const savedMedia = await getFromDB('mediaFiles');
+            if (savedMedia && savedMedia.length > 0) {
+                mediaFiles = savedMedia;
+                startBtn.disabled = false;
+                mediaStatus.innerText = `✔️ Tersimpan: ${mediaFiles.length} file`;
+            }
+            
+            const savedAudio = await getFromDB('audioFiles');
+            if (savedAudio && savedAudio.length > 0) {
+                audioFilesList = savedAudio;
+                audioStatus.innerText = `✔️ Tersimpan: ${audioFilesList.length} lagu`;
+            }
+
+            const savedBg = await getFromDB('bgFile');
+            if (savedBg) {
+                customBgFile = savedBg;
+                bgStatus.innerText = `✔️ Tersimpan: ${customBgFile.name}`;
+            }
+
+            const savedDur = await getFromDB('duration');
+            if (savedDur) durationInput.value = savedDur;
+
+            const savedMute = await getFromDB('mute');
+            if (savedMute !== null && savedMute !== undefined) muteCheckbox.checked = Boolean(savedMute);
+
+            const savedEdc = await getFromDB('enableEdcNotif');
+            if (savedEdc !== null && savedEdc !== undefined && enableEdcCheckbox) {
+                enableEdcCheckbox.checked = Boolean(savedEdc);
+            }
+
+            const savedAutoPrint = await getFromDB('autoPrintReceipt');
+            if (savedAutoPrint !== null && savedAutoPrint !== undefined && autoPrintCheckbox) {
+                autoPrintCheckbox.checked = Boolean(savedAutoPrint);
+            }
+        } catch(err) {
+            console.log("Error loading saved data", err);
+        }
+    }
+
+    resetBtn.addEventListener('click', () => {
+        if (confirm('Yakin mau hapus semua file yang tersimpan di memori?')) {
+            if (db) {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                tx.objectStore(STORE_NAME).clear();
+            }
+            mediaFiles = [];
+            audioFilesList = [];
+            customBgFile = null;
+            startBtn.disabled = true;
+            
+            mediaStatus.innerText = '';
+            audioStatus.innerText = '';
+            bgStatus.innerText = '';
+            
+            fileInput.value = '';
+            audioInput.value = '';
+            bgInput.value = '';
+            
+            alert('Data berhasil dihapus. Memori sudah bersih.');
+        }
+    });
+
+    // ==========================================
+    // LISTENER INPUT FILE -> SAVE KE DB
+    // ==========================================
+    fileInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            mediaFiles = Array.from(e.target.files);
+            startBtn.disabled = false;
+            saveToDB('mediaFiles', mediaFiles);
+            mediaStatus.innerText = `✔️ Terpilih: ${mediaFiles.length} file`;
+        }
+    });
+
+    audioInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            audioFilesList = Array.from(e.target.files);
+            saveToDB('audioFiles', audioFilesList);
+            audioStatus.innerText = `✔️ Terpilih: ${audioFilesList.length} lagu`;
+        }
+    });
+
+    bgInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            customBgFile = e.target.files[0];
+            saveToDB('bgFile', customBgFile);
+            bgStatus.innerText = `✔️ Terpilih: ${customBgFile.name}`;
+        }
+    });
+
+    durationInput.addEventListener('change', () => saveToDB('duration', durationInput.value));
+    muteCheckbox.addEventListener('change', () => saveToDB('mute', muteCheckbox.checked));
+    if (enableEdcCheckbox) {
+        enableEdcCheckbox.addEventListener('change', () => saveToDB('enableEdcNotif', enableEdcCheckbox.checked));
+    }
+    if (autoPrintCheckbox) {
+        autoPrintCheckbox.addEventListener('change', () => saveToDB('autoPrintReceipt', autoPrintCheckbox.checked));
+    }
+
+    // ==========================================
+    // HISTORY API: MENCEGAH TOMBOL BACK KELUAR APLIKASI
+    // ==========================================
+    window.addEventListener('popstate', (e) => {
+        // Jika sedang di mode slideshow, hentikan dan kembali ke setup, jangan keluar aplikasi
+        if (!slideshowArea.classList.contains('hidden')) {
+            stopSlideshow(false); // False = jangan back history lagi, karena ini dari tombol back
+        }
+    });
+
+    // ==========================================
+    // LOGIKA SLIDESHOW UTAMA
+    // ==========================================
+    startBtn.addEventListener('click', async () => {
+        if (mediaFiles.length === 0) return;
+
+        // Push state ke history buat cegah back button Android
+        history.pushState({ isSlideshow: true }, "", "#slideshow");
+
+        setupPanel.classList.add('hidden');
+        slideshowArea.classList.remove('hidden');
+        slideshowArea.classList.remove('show-ui');
+        window.__samdexSlideshowRunning = true;
+        if (typeof refreshDailyTargetProgress === 'function') {
+            refreshDailyTargetProgress(false);
+        }
+
+        try {
+            if (document.documentElement.requestFullscreen) {
+                await document.documentElement.requestFullscreen();
+            }
+        } catch (err) {
+            console.log("Error requesting fullscreen:", err);
+        }
+
+        requestWakeLock();
+        setAndroidSwipeRefresh(false);
+
+        // Setup background Canva
+        if (customBgFile) {
+            const bgUrl = URL.createObjectURL(customBgFile);
+            const isVideo = customBgFile.type.startsWith('video/');
+
+            bgLeftContainer.classList.remove('hidden');
+            bgRightContainer.classList.remove('hidden');
+
+            if (isVideo) {
+                bgLeftImg.classList.add('hidden');
+                bgRightImg.classList.add('hidden');
+                
+                bgLeftVid.src = bgUrl;
+                bgRightVid.src = bgUrl;
+                bgLeftVid.classList.remove('hidden');
+                bgRightVid.classList.remove('hidden');
+                
+                bgLeftVid.play().catch(err => console.log("Bg left play block:", err));
+                bgRightVid.play().catch(err => console.log("Bg right play block:", err));
+            } else {
+                bgLeftVid.classList.add('hidden');
+                bgRightVid.classList.add('hidden');
+                
+                bgLeftImg.src = bgUrl;
+                bgRightImg.src = bgUrl;
+                bgLeftImg.classList.remove('hidden');
+                bgRightImg.classList.remove('hidden');
+            }
+        }
+
+        currentIndex = 0;
+        currentAudioIndex = 0;
+        isPaused = false;
+        pauseBtn.innerText = '⏸ Pause';
+        
+        playMedia();
+
+        if (audioFilesList.length > 0) {
+            playBackgroundMusic();
+        }
+    });
+
+    slideshowArea.addEventListener('click', (e) => {
+        if (e.target.tagName === 'BUTTON' || (e.target.closest && e.target.closest('#dailyTargetBar'))) return;
+        slideshowArea.classList.toggle('show-ui');
+    });
+
+    pauseBtn.addEventListener('click', () => {
+        isPaused = !isPaused;
+        
+        const file = mediaFiles[currentIndex];
+        const isVideo = file.type.startsWith('video/');
+
+        if (isPaused) {
+            pauseBtn.innerText = '▶️ Play';
+            
+            // Pause Audio & BG Video
+            if (audioFilesList.length > 0) bgAudio.pause();
+            if (customBgFile && customBgFile.type.startsWith('video/')) {
+                bgLeftVid.pause();
+                bgRightVid.pause();
+            }
+
+            if (isVideo) {
+                videoDisplay.pause();
+            } else {
+                if (timer) clearTimeout(timer);
+            }
+        } else {
+            pauseBtn.innerText = '⏸ Pause';
+            
+            // Lanjut Audio & BG Video
+            if (audioFilesList.length > 0) bgAudio.play();
+            if (customBgFile && customBgFile.type.startsWith('video/')) {
+                bgLeftVid.play();
+                bgRightVid.play();
+            }
+
+            if (isVideo) {
+                videoDisplay.play();
+            } else {
+                const durationSecs = parseInt(durationInput.value) || 5;
+                timer = setTimeout(nextMedia, durationSecs * 1000);
+            }
+        }
+    });
+
+    closeBtn.addEventListener('click', () => {
+        stopSlideshow(true); // True = kembalikan history manual karena tombol tutup dipencet
+    });
+    
+    prevBtn.addEventListener('click', prevMedia);
+    nextBtn.addEventListener('click', nextMedia);
+
+    document.addEventListener('keydown', (e) => {
+        if (!slideshowArea.classList.contains('hidden')) {
+            if (e.key === 'ArrowRight') {
+                nextMedia();
+            } else if (e.key === 'ArrowLeft') {
+                prevMedia();
+            } else if (e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+                pauseBtn.click();
+            } else if (e.key === 'Escape') {
+                const qrisOverlay = document.getElementById('qrisSuccessOverlay');
+                if (qrisOverlay && !qrisOverlay.classList.contains('hidden')) {
+                    closeQrisSuccessPopup();
+                    return;
+                }
+                stopSlideshow(true);
+            }
+        }
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement && !slideshowArea.classList.contains('hidden')) {
+            stopSlideshow(true);
+        }
+    });
+
+    function playMedia() {
+        if (timer) clearTimeout(timer);
+        
+        if (currentIndex >= mediaFiles.length) {
+            currentIndex = 0; 
+        } else if (currentIndex < 0) {
+            currentIndex = mediaFiles.length - 1;
+        }
+
+        const file = mediaFiles[currentIndex];
+        const isVideo = file.type.startsWith('video/');
+        const fileURL = URL.createObjectURL(file);
+
+        if (isVideo) {
+            imageDisplay.classList.add('hidden');
+            imageDisplay.src = ''; 
+            
+            videoDisplay.classList.remove('hidden');
+            videoDisplay.src = fileURL;
+            videoDisplay.muted = muteCheckbox.checked;
+
+            if (!isPaused) {
+                videoDisplay.play().catch(err => {
+                    console.log("Video auto-play di-block:", err);
+                    nextMedia();
+                });
+            }
+
+            videoDisplay.onended = () => {
+                nextMedia();
+            };
+
+        } else {
+            videoDisplay.classList.add('hidden');
+            videoDisplay.pause();
+            videoDisplay.src = '';
+            videoDisplay.removeAttribute('src');
+
+            imageDisplay.classList.remove('hidden');
+            imageDisplay.src = fileURL;
+
+            if (!isPaused) {
+                const durationSecs = parseInt(durationInput.value) || 5;
+                timer = setTimeout(nextMedia, durationSecs * 1000);
+            }
+        }
+    }
+
+    function playBackgroundMusic() {
+        if (audioFilesList.length === 0) return;
+        
+        if (currentAudioIndex >= audioFilesList.length) {
+            currentAudioIndex = 0;
+        }
+        
+        const file = audioFilesList[currentAudioIndex];
+        bgAudio.src = URL.createObjectURL(file);
+        
+        if (!isPaused) {
+            bgAudio.play().catch(err => {
+                console.log("Audio autoplay diblokir browser:", err);
+            });
+        }
+        
+        bgAudio.onended = () => {
+            currentAudioIndex++;
+            playBackgroundMusic();
+        };
+    }
+
+    function nextMedia() {
+        currentIndex++;
+        playMedia();
+    }
+
+    function prevMedia() {
+        currentIndex--;
+        playMedia();
+    }
+
+    function stopSlideshow(goBackInHistory = true) {
+        if (timer) clearTimeout(timer);
+        videoDisplay.pause();
+        videoDisplay.src = '';
+        imageDisplay.src = '';
+        
+        bgAudio.pause();
+        bgAudio.src = '';
+
+        // Bersihkan custom bg
+        bgLeftVid.pause();
+        bgRightVid.pause();
+        bgLeftVid.src = '';
+        bgRightVid.src = '';
+        bgLeftVid.classList.add('hidden');
+        bgRightVid.classList.add('hidden');
+        
+        bgLeftImg.src = '';
+        bgRightImg.src = '';
+        bgLeftImg.classList.add('hidden');
+        bgRightImg.classList.add('hidden');
+        
+        bgLeftContainer.classList.add('hidden');
+        bgRightContainer.classList.add('hidden');
+        
+        isPaused = false;
+        pauseBtn.innerText = '⏸ Pause';
+
+        slideshowArea.classList.add('hidden');
+        setupPanel.classList.remove('hidden');
+        slideshowArea.classList.remove('show-ui');
+        window.__samdexSlideshowRunning = false;
+
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(err => console.log(err));
+        }
+        releaseWakeLock();
+        setAndroidSwipeRefresh(true);
+
+        // Bersihkan history hash "#slideshow" kalau ditutup manual via tombol
+        if (goBackInHistory && window.location.hash === "#slideshow") {
+            history.back();
+        }
+    }
+
+    function getAndroidBridge() {
+        if (window.RockyAndroid) return window.RockyAndroid;
+        if (window.Android) return window.Android;
+        return null;
+    }
+
+    function setAndroidKeepScreenOn(keepOn) {
+        try {
+            const bridge = getAndroidBridge();
+            if (bridge && typeof bridge.setKeepScreenOn === 'function') {
+                bridge.setKeepScreenOn(Boolean(keepOn));
+            }
+        } catch (e) {}
+    }
+
+    function setAndroidSwipeRefresh(enabled) {
+        try {
+            const bridge = getAndroidBridge();
+            if (bridge && typeof bridge.setSwipeRefreshEnabled === 'function') {
+                bridge.setSwipeRefreshEnabled(Boolean(enabled));
+            }
+        } catch (e) {}
+    }
+
+    async function requestWakeLock() {
+        setAndroidKeepScreenOn(true);
+        try {
+            if ('wakeLock' in navigator) {
+                wakeLock = await navigator.wakeLock.request('screen');
+                wakeLock.addEventListener('release', () => {
+                    console.log('Wake Lock lepas');
+                });
+            }
+        } catch (err) {
+            console.error(`Wake Lock error: ${err.name}, ${err.message}`);
+        }
+    }
+
+    function releaseWakeLock() {
+        if (wakeLock !== null) {
+            wakeLock.release().then(() => { wakeLock = null; }).catch(() => { wakeLock = null; });
+        }
+    }
+
+    document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState === 'visible') {
+            setAndroidKeepScreenOn(true);
+            refreshPrinterStatusBadge();
+            if (!slideshowArea.classList.contains('hidden')) {
+                requestWakeLock();
+                setAndroidSwipeRefresh(false);
+            }
+        }
+    });
+
+    // ==========================================
+    // TRIPLE CLICK EXIT (MENCEGAH TERJEBAK DI DEX)
+    // ==========================================
+    let clickCount = 0;
+    let clickTimer = null;
+    
+    document.addEventListener('click', () => {
+        clickCount++;
+        if (clickCount === 1) {
+            clickTimer = setTimeout(() => {
+                clickCount = 0;
+            }, 600); // Batas waktu 600ms buat 3 klik
+        } else if (clickCount >= 3) {
+            clearTimeout(clickTimer);
+            clickCount = 0;
+            
+            // Panggil fungsi Java untuk keluar dari aplikasi
+            if (window.RockyAndroid && typeof window.RockyAndroid.exitApp === 'function') {
+                window.RockyAndroid.exitApp();
+            } else if (window.Android && typeof window.Android.exitApp === 'function') {
+                window.Android.exitApp();
+            } else {
+                alert("Triple click: Aplikasi akan ditutup (Hanya aktif di Android murni).");
+            }
+        }
+    });
+
+    // ==========================================
+    // KONEKSI REALTIME SUPABASE & AUTO-PRINT STRUK
+    // ==========================================
+    const SUPABASE_URL = "https://ismjupxoiywttkrekmfg.supabase.co";
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzbWp1cHhvaXl3dHRrcmVrbWZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyNzc4MDEsImV4cCI6MjA5NDg1MzgwMX0.WVwqEdkPQ_x9NWR8QXTm85mIAvN8d9V2FaMJ2NiAMC0";
+    const DEFAULT_STORE_NAME = "Rocky Hijab";
+    const STAFF_DAILY_NOTE_DOC_ID = "__staff_daily_home_note";
+    const ADMIN_DAILY_TARGET_DEFAULT = 2500000;
+    const ADMIN_STATUS_DURATION_MS = 10000;
+    const PAID_QRIS_STATUSES = new Set(['settlement', 'capture', 'paid', 'success', 'lunas']);
+    const DEFAULT_RECEIPT_TEXT_SETTINGS = {
+        storeName: 'ROCKY HIJAB',
+        storeSubtext: '',
+        dailyTitle: 'TRANSAKSI HARI INI',
+        dateLabel: 'Tanggal',
+        cashierLabel: 'Kasir',
+        productLabel: 'Produk',
+        totalLabel: 'Total',
+        countLabel: 'Jumlah',
+        footerText: 'Terima kasih',
+        bottomFeedLines: 6
+    };
+
+    const appStartedAtMs = Date.now();
+    window.__samdexSlideshowRunning = false;
+    let supabaseClient = null;
+    let shownPaymentKeys = new Set();
+    let shownAdminStatusKeys = new Set();
+    let baselineAdminStatusUpdatedAtMs = 0;
+    let printedReceiptKeys = new Set();
+    let pendingDigitalQrisPrints = new Map();
+    let receiptSettingsState = { ...DEFAULT_RECEIPT_TEXT_SETTINGS };
+    let currentStoreName = DEFAULT_STORE_NAME;
+    let qrisOverlayTimer = null;
+    let qrisProgressInterval = null;
+    let qrisVoiceTimer = null;
+    let adminStatusOverlayTimer = null;
+    let adminStatusProgressInterval = null;
+    let adminStatusVoiceTimer = null;
+    let cachedTargetSettingsRows = [];
+    let cachedActiveTargetUsers = new Set();
+    let cachedTargetMetaAtMs = 0;
+    let targetRefreshTimer = null;
+    let targetPollCycle = 0;
+    let qrisSfxAudioElement = null;
+    let wasPausedBeforePopup = false;
+    let realtimeChannelsReady = { broadcast: false, qrisDb: false, txDb: false, ppobDb: false, adminStatusDb: false, targetDb: false };
+
+    const realtimeStatusBadge = document.getElementById('realtimeStatusBadge');
+    const printerStatusBadge = document.getElementById('printerStatusBadge');
+    const qrisOverlay = document.getElementById('qrisSuccessOverlay');
+    const qrisCloseBtn = document.getElementById('qrisDexCloseBtn');
+    const adminStatusOverlay = document.getElementById('adminStatusOverlay');
+    const adminStatusCloseBtn = document.getElementById('adminStatusCloseBtn');
+    const dailyTargetBar = document.getElementById('dailyTargetBar');
+    const dailyTargetFill = document.getElementById('dailyTargetFill');
+    const dailyTargetPercent = document.getElementById('dailyTargetPercent');
+    const testQrisBtn = document.getElementById('testQrisDexBtn');
+    const testEdcBtn = document.getElementById('testEdcDexBtn');
+    const checkPrinterBtn = document.getElementById('checkPrinterBtn');
+    const testPrintBtn = document.getElementById('testPrintBtn');
+    const testAdminStatusBtn = document.getElementById('testAdminStatusBtn');
+
+    function setBadgeState(el, status, label) {
+        if (!el) return;
+        el.classList.remove('status-connecting', 'status-connected', 'status-error');
+        el.classList.add(status);
+        el.textContent = label;
+    }
+
+    function setRealtimeBadge(status, label) {
+        setBadgeState(realtimeStatusBadge, status, label);
+    }
+
+    function refreshRealtimeBadgeSummary() {
+        if (realtimeChannelsReady.broadcast || realtimeChannelsReady.qrisDb || realtimeChannelsReady.txDb || realtimeChannelsReady.ppobDb) {
+            setRealtimeBadge('status-connected', '🟢 Realtime Terhubung ke Server Kasir & Admin');
+        }
+    }
+
+    function refreshPrinterStatusBadge() {
+        const bridge = getAndroidBridge();
+        if (!bridge) {
+            setBadgeState(printerStatusBadge, 'status-error', '🖨️ Mode Browser (Printer Bluetooth hanya aktif di APK Android)');
+            return;
+        }
+        try {
+            if (typeof bridge.getPrinterStatusJson === 'function') {
+                const st = JSON.parse(bridge.getPrinterStatusJson() || '{}');
+                if (st.ok) {
+                    setBadgeState(printerStatusBadge, 'status-connected', `🖨️ Printer Siap: ${st.printerName || st.preferredName || 'Bluetooth'}`);
+                } else if (!st.hasPermission) {
+                    setBadgeState(printerStatusBadge, 'status-connecting', '🖨️ Izin Bluetooth belum aktif — klik Cek Printer');
+                } else if (!st.bluetoothEnabled) {
+                    setBadgeState(printerStatusBadge, 'status-error', '🖨️ Bluetooth HP mati — nyalakan untuk cetak otomatis');
+                } else {
+                    setBadgeState(printerStatusBadge, 'status-error', `🖨️ Printer ${st.preferredName || 'Bluetooth'} belum di-pairing di HP`);
+                }
+                return;
+            }
+            if (typeof bridge.isPrinterReady === 'function') {
+                const ready = Boolean(bridge.isPrinterReady());
+                setBadgeState(printerStatusBadge, ready ? 'status-connected' : 'status-error', ready ? '🖨️ Printer Bluetooth Siap' : '🖨️ Printer Bluetooth belum siap');
+            }
+        } catch (e) {
+            setBadgeState(printerStatusBadge, 'status-error', '🖨️ Gagal membaca status printer');
+        }
+    }
+
+    function isEdcNotifEnabled() {
+        return !enableEdcCheckbox || enableEdcCheckbox.checked;
+    }
+
+    function isAutoPrintEnabled() {
+        return !autoPrintCheckbox || autoPrintCheckbox.checked;
+    }
+
+    function cleanReceiptLine(value, fallback = '', max = 42) {
+        const cleaned = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+        return cleaned || fallback;
+    }
+
+    function cleanReceiptMultiline(value, fallback = '', maxLines = 4, maxEach = 42) {
+        const lines = String(value ?? '')
+            .split(/\r?\n/)
+            .map((x) => x.replace(/\s+/g, ' ').trim().slice(0, maxEach))
+            .filter(Boolean)
+            .slice(0, maxLines);
+        return lines.length ? lines.join('\n') : fallback;
+    }
+
+    function normalizeReceiptSettings(raw = {}) {
+        const merged = { ...DEFAULT_RECEIPT_TEXT_SETTINGS, ...(raw || {}) };
+        const feed = Math.round(Number(merged.bottomFeedLines ?? DEFAULT_RECEIPT_TEXT_SETTINGS.bottomFeedLines));
+        return {
+            storeName: cleanReceiptLine(merged.storeName, DEFAULT_RECEIPT_TEXT_SETTINGS.storeName, 42),
+            storeSubtext: cleanReceiptMultiline(merged.storeSubtext, '', 3, 42),
+            dailyTitle: cleanReceiptLine(merged.dailyTitle, DEFAULT_RECEIPT_TEXT_SETTINGS.dailyTitle, 42),
+            dateLabel: cleanReceiptLine(merged.dateLabel, DEFAULT_RECEIPT_TEXT_SETTINGS.dateLabel, 12),
+            cashierLabel: cleanReceiptLine(merged.cashierLabel, DEFAULT_RECEIPT_TEXT_SETTINGS.cashierLabel, 12),
+            productLabel: cleanReceiptLine(merged.productLabel, DEFAULT_RECEIPT_TEXT_SETTINGS.productLabel, 12),
+            totalLabel: cleanReceiptLine(merged.totalLabel, DEFAULT_RECEIPT_TEXT_SETTINGS.totalLabel, 12),
+            countLabel: cleanReceiptLine(merged.countLabel, DEFAULT_RECEIPT_TEXT_SETTINGS.countLabel, 12),
+            footerText: cleanReceiptMultiline(merged.footerText, DEFAULT_RECEIPT_TEXT_SETTINGS.footerText, 3, 42),
+            bottomFeedLines: Math.max(0, Math.min(20, Number.isFinite(feed) ? feed : DEFAULT_RECEIPT_TEXT_SETTINGS.bottomFeedLines))
+        };
+    }
+
+    function applyReceiptSettingsData(rawData) {
+        receiptSettingsState = normalizeReceiptSettings(rawData);
+        updateStoreThanksText(receiptSettingsState.storeName || DEFAULT_STORE_NAME);
+    }
+
+    function updateStoreThanksText(storeName) {
+        const clean = String(storeName || '').trim() || DEFAULT_STORE_NAME;
+        currentStoreName = clean;
+        const thanksEl = document.getElementById('qrisDexThanks');
+        if (thanksEl) {
+            thanksEl.textContent = `Terima Kasih Telah Berbelanja di ${clean}`;
+        }
+    }
+
+    function isPaidQrisStatus(status) {
+        return PAID_QRIS_STATUSES.has(String(status || '').trim().toLowerCase());
+    }
+
+    function formatWibTime(input) {
+        try {
+            const dt = input ? new Date(input) : new Date();
+            if (Number.isNaN(dt.getTime())) return '-';
+            return dt.toLocaleTimeString('id-ID', {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+                timeZone: 'Asia/Jakarta'
+            }).replace('.', ':') + ' WIB';
+        } catch (e) {
+            return '-';
+        }
+    }
+
+    function formatDateId(input) {
+        try {
+            if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}/.test(input)) {
+                const [y, m, d] = input.slice(0, 10).split('-');
+                return `${d}/${m}/${y}`;
+            }
+            const dt = input ? new Date(input) : new Date();
+            if (Number.isNaN(dt.getTime())) return '-';
+            return dt.toLocaleDateString('id-ID', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                timeZone: 'Asia/Jakarta'
+            });
+        } catch (e) {
+            return '-';
+        }
+    }
+
+    function formatRpNumber(n) {
+        return new Intl.NumberFormat('id-ID').format(Math.round(Number(n || 0)));
+    }
+
+    // ==========================================
+    // FORMAT STRUK IDENTIK ADMIN ONLY & STAFF
+    // ==========================================
+    function receiptLine() {
+        return '-'.repeat(32);
+    }
+
+    function receiptLabel(label, width = 8) {
+        const s = cleanReceiptLine(label, '-', 12);
+        return `${s.length < width ? s.padEnd(width, ' ') : s} :`;
+    }
+
+    function receiptSummaryLine(label, value, indent = '') {
+        return `${indent}${receiptLabel(label, 11)} ${String(value ?? '').trim()}`;
+    }
+
+    function receiptHeaderLines(s = receiptSettingsState) {
+        const lines = [s.storeName];
+        if (s.storeSubtext) {
+            lines.push(...String(s.storeSubtext).split(/\n/).filter(Boolean));
+        }
+        return lines.join('\n');
+    }
+
+    function receiptFooterLines(s = receiptSettingsState) {
+        return String(s.footerText || DEFAULT_RECEIPT_TEXT_SETTINGS.footerText)
+            .split(/\n/)
+            .filter(Boolean)
+            .join('\n');
+    }
+
+    function receiptBottomFeed(s = receiptSettingsState) {
+        return '\n'.repeat(Math.max(0, Math.min(20, Number(s.bottomFeedLines ?? 6))));
+    }
+
+    function receiptProductNumbered(note, indent = '') {
+        const sep = receiptLine();
+        const lines = String(note || 'Transaksi')
+            .split(/\r?\n/)
+            .map((x) => cleanReceiptLine(x, '', 32))
+            .filter(Boolean);
+        const finalLines = lines.length ? lines : ['Transaksi'];
+        return finalLines.flatMap((line) => [`${indent}> ${line}`, `${indent}${sep}`]).join('\n');
+    }
+
+    function buildQrisReceiptText({ orderId, amount, note, cashierName, timeMs }) {
+        const s = receiptSettingsState;
+        const tanggal = `${formatDateId(timeMs || Date.now())} ${formatWibTime(timeMs || Date.now())}`;
+        const kasir = cashierName || '-';
+        const nominal = Number(amount || 0);
+        const sep = receiptLine();
+        const orderLine = orderId ? `${receiptSummaryLine('Order ID', String(orderId).slice(-20))}\n` : '';
+        const cleanNote = String(note || '').trim();
+        const noteLines = cleanNote && cleanNote !== '-'
+            ? `Keterangan:\n${receiptProductNumbered(cleanNote)}\n\n`
+            : '';
+
+        return `${receiptHeaderLines(s)}
+${sep}
+      BUKTI PEMBAYARAN QRIS
+${sep}
+${receiptLabel(s.dateLabel)} ${tanggal}
+${receiptLabel(s.cashierLabel)} ${kasir}
+${receiptSummaryLine('Metode', 'QRIS')}
+${receiptSummaryLine('Status', 'LUNAS')}
+${orderLine}${sep}
+${noteLines}${receiptSummaryLine('TOTAL', `Rp ${formatRpNumber(nominal)}`)}
+${sep}
+${receiptFooterLines(s)}${receiptBottomFeed(s)}
+`;
+    }
+
+    function buildEdcReceiptText(tx) {
+        const s = receiptSettingsState;
+        const ts = Number(tx.paymentConfirmedAtMs || tx.settledAtMs || tx.createdAtMs || Date.now());
+        const tanggal = `${formatDateId(tx.dateKey || ts)} ${formatWibTime(ts)}`;
+        const kasir = tx.name || tx.cashier_name || tx.user || '-';
+        const nominal = Number(tx.amount || 0);
+        const pay = tx.paymentLabel || 'Transfer via EDC';
+        const productLabel = cleanReceiptLine(s.productLabel || 'Produk', 'Produk', 12);
+
+        return `${receiptHeaderLines(s)}
+${receiptLine()}
+${receiptLabel(s.dateLabel)} ${tanggal}
+${receiptLabel(s.cashierLabel)} ${kasir}
+${productLabel}:
+${receiptProductNumbered(tx.note || 'Transaksi')}
+
+${receiptSummaryLine('Total Bayar', `Rp ${formatRpNumber(nominal)}`)}
+${receiptSummaryLine('Bayar', pay)}
+${receiptLine()}
+${receiptFooterLines(s)}${receiptBottomFeed(s)}
+`;
+    }
+
+    function buildPpobReceiptText(tx) {
+        const s = receiptSettingsState;
+        const storeName = s.storeName || 'ROCKY HIJAB';
+        const ts = tx.settledAtMs || tx.paymentConfirmedAtMs || tx.createdAtMs || tx.created_at || Date.now();
+        const dateStr = `${formatDateId(tx.dateKey || tx.date_key || ts)} ${formatWibTime(ts)}`;
+        const cashier = tx.cashier_name || tx.name || tx.user_id || tx.user || 'Kasir';
+        const sep = receiptLine();
+        const refId = tx.ref_id || tx.id || '-';
+        const prodName = tx.product_name || tx.note || 'Produk Digital';
+        const targetNo = tx.customer_no || '-';
+        const skuOrNote = String(tx.buyer_sku_code || tx.note || prodName).toLowerCase();
+        const isPln = skuOrNote.includes('pln');
+        const stLabel = 'LUNAS / SUKSES';
+
+        const ch = String(tx.paymentChannel || '').toLowerCase();
+        const pm = String(tx.paymentMethod || tx.payment_method || '').toLowerCase();
+        const payStr = String(
+            ch === 'qris_barcode' || pm === 'qris_transfer'
+                ? 'QRIS BARCODE'
+                : (ch === 'edc' || pm === 'transfer' ? 'TRANSFER VIA EDC' : (tx.paymentLabel || 'TUNAI'))
+        ).toUpperCase();
+
+        const sell = Number(tx.price_sell ?? tx.amount ?? 0);
+        const snLine = isPln ? `TOKEN   : ${tx.sn || 'SEDANG DIPROSES'}\n` : `SN      : ${tx.sn || 'SEDANG DIPROSES'}\n`;
+        const hintLine = isPln ? 'Masukkan 20 digit token di meteran\n' : 'Simpan struk sebagai bukti transaksi\n';
+
+        return `${storeName}\n${sep}\n` +
+            `Tanggal : ${dateStr}\n` +
+            `Kasir   : ${cashier}\n` +
+            `No Ref  : ${refId}\n` +
+            `${sep}\n` +
+            `Produk  : ${prodName}\n` +
+            `Tujuan  : ${targetNo}\n` +
+            snLine +
+            `Status  : ${stLabel}\n` +
+            `${sep}\n` +
+            `${receiptSummaryLine('TOTAL', `Rp ${formatRpNumber(sell)}`)}\n` +
+            `${receiptSummaryLine('BAYAR', payStr)}\n` +
+            `${sep}\n` +
+            hintLine +
+            `Terima kasih telah berbelanja\ndi ${currentStoreName || 'Rocky Hijab'}${receiptBottomFeed(s)}\n`;
+    }
+
+    function printReceiptViaAndroid(text, silent = true) {
+        const receipt = String(text || '');
+        if (!receipt.trim()) return false;
+        const bridge = getAndroidBridge();
+        if (!bridge) return false;
+        try {
+            if (silent && typeof bridge.printReceiptAuto === 'function') {
+                return Boolean(bridge.printReceiptAuto(receipt));
+            }
+            if (typeof bridge.printReceipt === 'function') {
+                if (silent && typeof bridge.isPrinterReady === 'function' && !bridge.isPrinterReady()) {
+                    return false;
+                }
+                return Boolean(bridge.printReceipt(receipt));
+            }
+        } catch (e) {
+            console.warn('[DeX Print] Gagal kirim ke printer:', e);
+        }
+        return false;
+    }
+
+    function rememberSetBounded(setObj, key) {
+        if (!key) return;
+        setObj.add(key);
+        if (setObj.size > 200) {
+            const arr = Array.from(setObj);
+            const trimmed = arr.slice(arr.length - 100);
+            setObj.clear();
+            trimmed.forEach((item) => setObj.add(item));
+        }
+    }
+
+    function tryAutoPrintOnce(printKey, receiptText) {
+        if (!isAutoPrintEnabled()) return false;
+        if (!printKey || printedReceiptKeys.has(printKey)) return false;
+        rememberSetBounded(printedReceiptKeys, printKey);
+        return printReceiptViaAndroid(receiptText, true);
+    }
+
+    function isDigitalOrderTx(tx) {
+        if (!tx) return false;
+        return Boolean(
+            tx.provider === 'zidstore' ||
+            tx.isZidstore === true ||
+            tx.type === 'zidstore' ||
+            tx.source === 'zidstore_transaction' ||
+            tx.isPpob === true ||
+            tx.type === 'ppob' ||
+            tx.category === 'ppob' ||
+            tx.source === 'ppob_transaction'
+        );
+    }
+
+    function isDigitalOrderSuccess(row) {
+        if (!row) return false;
+        const raw = String(row.status || '').toLowerCase().trim();
+        const rc = String(row.rc || '').trim();
+        return raw === 'sukses' || raw === 'success' || rc === '00';
+    }
+
+    function isDigitalRowPaidAndSuccess(row) {
+        if (!row || row.deleted === true || row.isDummy === true || row.trialMode === true || row.excludeFromReports === true || row.is_testing === true) {
+            return false;
+        }
+        if (!isDigitalOrderSuccess(row)) return false;
+        const ps = String(row.paymentStatus ?? row.payment_status ?? 'success').toLowerCase().trim();
+        return ps === '' || ps === 'success';
+    }
+
+    function isDigitalQrisOrderId(orderId) {
+        const oid = String(orderId || '').trim().toUpperCase();
+        return oid.startsWith('QRP-') || oid.startsWith('QRZ-');
+    }
+
+    function cancelPendingQrisFallbackPrint(qrisOrderId) {
+        const oid = String(qrisOrderId || '').trim();
+        if (!oid) return;
+        const timerId = pendingDigitalQrisPrints.get(oid);
+        if (timerId) {
+            clearTimeout(timerId);
+            pendingDigitalQrisPrints.delete(oid);
+        }
+        rememberSetBounded(printedReceiptKeys, `print:qris:${oid}`);
+    }
+
+    function normalizeTxRow(row) {
+        if (!row) return null;
+        const data = row.data && typeof row.data === 'object' ? row.data : row;
+        return { id: row.id || data.id || '', ...data };
+    }
+
+    function classifyNonCashTx(tx) {
+        if (!tx || tx.deleted === true || tx.isDummy === true || tx.trialMode === true || tx.excludeFromReports === true) {
+            return null;
+        }
+        const payStatus = String(tx.paymentStatus || '').trim().toLowerCase();
+        if (tx.paymentConfirmed !== true || payStatus !== 'success') {
+            return null;
+        }
+        const ch = String(tx.paymentChannel || '').trim().toLowerCase();
+        const pm = String(tx.paymentMethod || tx.payment_method || '').trim().toLowerCase();
+        const lbl = String(tx.paymentLabel || tx.payment_label || '').trim().toLowerCase();
+        const qrisOrderId = String(tx.qrisOrderId || '').trim();
+
+        if (ch === 'edc' || pm === 'transfer' || lbl.includes('edc') || lbl.includes('transfer bank')) {
+            return { methodType: 'edc', methodLabel: tx.paymentLabel || 'Transfer via EDC' };
+        }
+        if (ch === 'qris_barcode' || pm === 'qris_transfer' || qrisOrderId) {
+            return { methodType: 'qris', methodLabel: tx.paymentLabel || 'QRIS Barcode' };
+        }
+        return null;
+    }
+
+    function resolvePaymentDedupKey(data) {
+        if (!data) return '';
+        const orderId = String(data.orderId || '').trim();
+        if (orderId) return `qris:${orderId}`;
+        const txId = String(data.txId || '').trim();
+        if (txId) return `tx:${txId}`;
+        return '';
+    }
+
+    if (qrisCloseBtn) {
+        qrisCloseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeQrisSuccessPopup();
+        });
+    }
+
+    if (qrisOverlay) {
+        qrisOverlay.addEventListener('click', (e) => {
+            if (e.target === qrisOverlay) {
+                closeQrisSuccessPopup();
+            }
+        });
+    }
+
+    if (testQrisBtn) {
+        testQrisBtn.addEventListener('click', () => {
+            displayQrisSuccessPopup({
+                methodType: 'qris',
+                methodLabel: 'QRIS Barcode',
+                orderId: 'QR-TEST-' + Date.now().toString().slice(-6),
+                amount: 15000,
+                cashierName: 'Kasir Rocky',
+                note: 'Jilbab Voal Premium',
+                timeStr: formatWibTime(Date.now())
+            });
+        });
+    }
+
+    if (testEdcBtn) {
+        testEdcBtn.addEventListener('click', () => {
+            displayQrisSuccessPopup({
+                methodType: 'edc',
+                methodLabel: 'Transfer via EDC',
+                txId: 'EDC-TEST-' + Date.now().toString().slice(-6),
+                orderId: 'EDC-TEST-' + Date.now().toString().slice(-6),
+                amount: 85000,
+                cashierName: 'Kasir Rocky',
+                note: 'Pembayaran Mesin EDC BCA',
+                timeStr: formatWibTime(Date.now())
+            });
+        });
+    }
+
+    if (checkPrinterBtn) {
+        checkPrinterBtn.addEventListener('click', () => {
+            const bridge = getAndroidBridge();
+            if (bridge && typeof bridge.checkPrinter === 'function') {
+                bridge.checkPrinter();
+            } else {
+                alert('Printer Bluetooth hanya tersedia saat dibuka lewat APK Android.');
+            }
+            setTimeout(refreshPrinterStatusBadge, 400);
+        });
+    }
+
+    if (testPrintBtn) {
+        testPrintBtn.addEventListener('click', () => {
+            const sampleText = buildQrisReceiptText({
+                orderId: 'QR-TEST-' + Date.now().toString().slice(-6),
+                amount: 15000,
+                note: 'Tes Cetak Struk Samdex Display',
+                cashierName: 'Kasir Rocky',
+                timeMs: Date.now()
+            });
+            const sent = printReceiptViaAndroid(sampleText, false);
+            if (!sent) {
+                alert('Printer belum siap atau sedang berjalan di browser biasa.');
+            }
+            setTimeout(refreshPrinterStatusBadge, 400);
+        });
+    }
+
+    if (adminStatusCloseBtn) {
+        adminStatusCloseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeAdminStatusPopup();
+        });
+    }
+
+    if (adminStatusOverlay) {
+        adminStatusOverlay.addEventListener('click', (e) => {
+            if (e.target === adminStatusOverlay) {
+                closeAdminStatusPopup();
+            }
+        });
+    }
+
+    if (testAdminStatusBtn) {
+        testAdminStatusBtn.addEventListener('click', () => {
+            displayAdminStatusPopup({
+                note: 'Tes update status dari Admin: promo spesial hari ini aktif di toko!',
+                updatedByName: 'Admin',
+                updatedAtMs: Date.now()
+            });
+        });
+    }
+
+    // ==========================================
+    // TARGET OMZET HARIAN (BAR + PERSENTASE SAJA)
+    // ==========================================
+    function getWibDateKey(input) {
+        try {
+            const dt = input ? new Date(input) : new Date();
+            if (!Number.isNaN(dt.getTime())) {
+                return dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+            }
+        } catch (e) {}
+        return new Date().toISOString().slice(0, 10);
+    }
+
+    function normalizeTargetDateKey(value, fallback) {
+        const fb = fallback || getWibDateKey();
+        const raw = String(value || '').trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(raw.slice(0, 10))) return raw.slice(0, 10);
+        let m = raw.match(/^(\d{1,2})$/);
+        if (m) {
+            const day = Number(m[1]);
+            if (day >= 1 && day <= 31) return `${fb.slice(0, 7)}-${String(day).padStart(2, '0')}`;
+        }
+        m = raw.match(/^(\d{1,2})[\/-](\d{1,2})$/);
+        if (m) {
+            const day = Number(m[1]);
+            const month = Number(m[2]);
+            if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+                return `${fb.slice(0, 4)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            }
+        }
+        return fb;
+    }
+
+    function isDailyTargetSettingRow(row = {}) {
+        const id = String(row.id || '');
+        return id === 'daily_target' ||
+            id === '__daily_target' ||
+            id === 'default' ||
+            id.startsWith('daily_target_') ||
+            String(row.type || '') === 'daily_target_setting' ||
+            String(row.targetSettingType || '') === 'daily_target';
+    }
+
+    function extractTargetSettingDate(row = {}) {
+        const idMatch = String(row.id || '').match(/^daily_target_(\d{4}-\d{2}-\d{2})$/);
+        const raw = row.effectiveDate || row.dateKey || row.startDate || row.targetDate || (idMatch ? idMatch[1] : '');
+        return raw ? normalizeTargetDateKey(raw, '') : '';
+    }
+
+    function pickDailyTargetAmount(rows = [], dk = getWibDateKey()) {
+        const targetDate = normalizeTargetDateKey(dk, dk);
+        let best = null;
+        let bestDate = '';
+        let bestUpdated = 0;
+
+        rows.filter(isDailyTargetSettingRow).forEach((row) => {
+            const rowDate = extractTargetSettingDate(row);
+            if (rowDate && rowDate > targetDate) return;
+            const scoreDate = rowDate || '0000-00-00';
+            const updated = Number(row.updatedAtMs || 0);
+            if (!best || scoreDate > bestDate || (scoreDate === bestDate && updated >= bestUpdated)) {
+                best = row;
+                bestDate = scoreDate;
+                bestUpdated = updated;
+            }
+        });
+
+        const keys = ['targetAmount', 'dailyTargetAmount', 'dailyOmzetTarget', 'omzetTarget'];
+        if (best) {
+            for (const k of keys) {
+                const n = Number(best[k]);
+                if (Number.isFinite(n) && n > 0) return n;
+            }
+        }
+        return ADMIN_DAILY_TARGET_DEFAULT;
+    }
+
+    function updateDailyTargetUi(totalAmount, targetAmount) {
+        const safeTarget = Math.max(1, Number(targetAmount || ADMIN_DAILY_TARGET_DEFAULT));
+        const safeTotal = Math.max(0, Number(totalAmount || 0));
+        const rawPct = (safeTotal / safeTarget) * 100;
+        const clampedPct = Math.max(0, Math.min(100, Number.isFinite(rawPct) ? rawPct : 0));
+        const roundedOneDecimal = Math.round((Number.isFinite(rawPct) ? rawPct : 0) * 10) / 10;
+        const pctLabel = `${roundedOneDecimal.toLocaleString('id-ID')}%`;
+        const reached = safeTotal >= safeTarget;
+
+        if (dailyTargetFill) {
+            dailyTargetFill.style.width = `${clampedPct.toFixed(1)}%`;
+        }
+        if (dailyTargetPercent) {
+            dailyTargetPercent.textContent = pctLabel;
+        }
+        if (dailyTargetBar) {
+            dailyTargetBar.classList.toggle('reached', reached);
+        }
+    }
+
+    async function ensureTargetMetaLoaded(forceRefresh = false) {
+        if (!supabaseClient) return;
+        const now = Date.now();
+        if (!forceRefresh && cachedTargetMetaAtMs > 0 && (now - cachedTargetMetaAtMs) < 5 * 60 * 1000) {
+            return;
+        }
+        const [settingsRes, usersRes] = await Promise.all([
+            supabaseClient.from('targetSettings').select('id,data').limit(200),
+            supabaseClient.from('users').select('id,data').limit(200)
+        ]);
+
+        if (!settingsRes.error && Array.isArray(settingsRes.data)) {
+            cachedTargetSettingsRows = settingsRes.data.map(normalizeTxRow).filter(Boolean);
+        }
+
+        if (!usersRes.error && Array.isArray(usersRes.data)) {
+            const activeSet = new Set();
+            usersRes.data.forEach((raw) => {
+                const u = normalizeTxRow(raw);
+                if (!u) return;
+                const uname = String(u.username || u.id || '').trim().toLowerCase();
+                if (!uname || u.active === false || u.deleted === true) return;
+                if (String(u.role || '').toLowerCase() === 'admin') return;
+                if (u.isDummy === true || u.trialMode === true || u.excludeFromReports === true || String(u.accountType || '').toLowerCase() === 'dummy') return;
+                activeSet.add(uname);
+            });
+            cachedActiveTargetUsers = activeSet;
+        }
+
+        cachedTargetMetaAtMs = Date.now();
+    }
+
+    async function refreshDailyTargetProgress(forceMeta = false) {
+        if (!supabaseClient) return;
+        try {
+            await ensureTargetMetaLoaded(forceMeta);
+            const todayDk = getWibDateKey();
+            const targetAmount = pickDailyTargetAmount(cachedTargetSettingsRows, todayDk);
+
+            const { data, error } = await supabaseClient
+                .from('transactions')
+                .select('id,data')
+                .eq('data->>dateKey', todayDk)
+                .limit(1000);
+
+            if (error || !Array.isArray(data)) return;
+
+            let totalAmount = 0;
+            for (const raw of data) {
+                const tx = normalizeTxRow(raw);
+                if (!tx || tx.deleted === true || tx.isDummy === true || tx.trialMode === true || tx.excludeFromReports === true) {
+                    continue;
+                }
+                const uname = String(tx.user || tx.username || '').trim().toLowerCase();
+                if (cachedActiveTargetUsers.size > 0 && uname && !cachedActiveTargetUsers.has(uname)) {
+                    continue;
+                }
+                if (isDigitalOrderTx(tx) && !isDigitalRowPaidAndSuccess(tx)) {
+                    continue;
+                }
+                totalAmount += Number(tx.amount || 0);
+            }
+
+            updateDailyTargetUi(totalAmount, targetAmount);
+        } catch (err) {
+            console.warn('[DeX Display] Gagal hitung target harian:', err);
+        }
+    }
+
+    function scheduleTargetRefresh(delayMs = 350) {
+        if (targetRefreshTimer) clearTimeout(targetRefreshTimer);
+        targetRefreshTimer = setTimeout(() => {
+            targetRefreshTimer = null;
+            refreshDailyTargetProgress(false);
+        }, delayMs);
+    }
+
+    async function syncAdminStoreSettings() {
+        if (!supabaseClient) return;
+        try {
+            const { data, error } = await supabaseClient
+                .from('closings')
+                .select('id,data')
+                .eq('id', '__receipt_text_settings')
+                .maybeSingle();
+
+            if (!error && data && data.data) {
+                applyReceiptSettingsData(data.data);
+            }
+        } catch (err) {
+            console.warn('[DeX Display] Gagal sinkron pengaturan toko Admin:', err);
+        }
+    }
+
+    async function seedBaselinePayments() {
+        if (!supabaseClient) return;
+        try {
+            const [qrisRes, txRes, ppobRes, noteRes] = await Promise.all([
+                supabaseClient
+                    .from('qris_payments')
+                    .select('order_id,status')
+                    .order('created_at', { ascending: false })
+                    .limit(15),
+                supabaseClient
+                    .from('transactions')
+                    .select('id,data')
+                    .order('id', { ascending: false })
+                    .limit(20),
+                supabaseClient
+                    .from('ppob_transactions')
+                    .select('id,ref_id,status,payment_status,is_testing')
+                    .order('created_at', { ascending: false })
+                    .limit(15),
+                supabaseClient
+                    .from('closings')
+                    .select('id,data')
+                    .eq('id', STAFF_DAILY_NOTE_DOC_ID)
+                    .maybeSingle()
+            ]);
+
+            if (!qrisRes.error && Array.isArray(qrisRes.data)) {
+                qrisRes.data.forEach((row) => {
+                    if (isPaidQrisStatus(row.status) && row.order_id) {
+                        const oid = String(row.order_id).trim();
+                        rememberSetBounded(shownPaymentKeys, `qris:${oid}`);
+                        rememberSetBounded(printedReceiptKeys, `print:qris:${oid}`);
+                    }
+                });
+            }
+
+            if (!txRes.error && Array.isArray(txRes.data)) {
+                txRes.data.forEach((raw) => {
+                    const tx = normalizeTxRow(raw);
+                    if (!tx) return;
+                    if (isDigitalOrderTx(tx)) {
+                        if (isDigitalRowPaidAndSuccess(tx)) {
+                            const refId = String(tx.ref_id || tx.id || '').trim();
+                            if (refId) rememberSetBounded(printedReceiptKeys, `print:digital:${refId}`);
+                        }
+                    }
+                    const cls = classifyNonCashTx(tx);
+                    if (!cls) return;
+                    const key = cls.methodType === 'qris' && tx.qrisOrderId
+                        ? `qris:${String(tx.qrisOrderId).trim()}`
+                        : `tx:${String(tx.id).trim()}`;
+                    rememberSetBounded(shownPaymentKeys, key);
+                    if (!isDigitalOrderTx(tx)) {
+                        const pKey = cls.methodType === 'qris' && tx.qrisOrderId
+                            ? `print:qris:${String(tx.qrisOrderId).trim()}`
+                            : `print:tx:${String(tx.id).trim()}`;
+                        rememberSetBounded(printedReceiptKeys, pKey);
+                    }
+                });
+            }
+
+            if (!ppobRes.error && Array.isArray(ppobRes.data)) {
+                ppobRes.data.forEach((row) => {
+                    if (isDigitalRowPaidAndSuccess(row)) {
+                        const refId = String(row.ref_id || row.id || '').trim();
+                        if (refId) rememberSetBounded(printedReceiptKeys, `print:digital:${refId}`);
+                    }
+                });
+            }
+
+            if (!noteRes.error && noteRes.data && noteRes.data.data) {
+                const nd = noteRes.data.data;
+                const ts = Number(nd.updatedAtMs || Date.parse(nd.updatedAt || '') || 0);
+                baselineAdminStatusUpdatedAtMs = ts;
+                const cleanNote = String(nd.note || '').trim();
+                const baseKey = ts > 0 ? String(ts) : cleanNote;
+                if (baseKey) rememberSetBounded(shownAdminStatusKeys, baseKey);
+            }
+        } catch (err) {
+            console.warn('[DeX Display] Baseline seed warning:', err);
+        }
+    }
+
+    function handleAdminStatusRecord(rawData) {
+        if (!rawData || rawData.enabled === false) return;
+        const note = String(rawData.note || '').trim();
+        if (!note) return;
+
+        const updatedAtMs = Number(rawData.updatedAtMs || Date.parse(rawData.updatedAt || '') || 0);
+        if (updatedAtMs > 0 && baselineAdminStatusUpdatedAtMs > 0 && updatedAtMs <= baselineAdminStatusUpdatedAtMs) {
+            return;
+        }
+
+        const statusKey = updatedAtMs > 0 ? String(updatedAtMs) : note;
+        if (shownAdminStatusKeys.has(statusKey)) return;
+        rememberSetBounded(shownAdminStatusKeys, statusKey);
+        if (updatedAtMs > baselineAdminStatusUpdatedAtMs) {
+            baselineAdminStatusUpdatedAtMs = updatedAtMs;
+        }
+
+        displayAdminStatusPopup({
+            note,
+            updatedByName: rawData.updatedByName || rawData.updatedBy || 'Admin',
+            updatedAtMs: updatedAtMs || Date.now()
+        });
+    }
+
+    function scheduleOrPrintQrisReceipt(data) {
+        if (!isAutoPrintEnabled()) return;
+        const oid = String(data.orderId || '').trim();
+        if (!oid) return;
+        const printKey = `print:qris:${oid}`;
+        if (printedReceiptKeys.has(printKey)) return;
+
+        const qrisText = buildQrisReceiptText({
+            orderId: oid,
+            amount: data.amount,
+            note: data.note,
+            cashierName: data.cashierName,
+            timeMs: data.timeMs || Date.now()
+        });
+
+        // Untuk QRIS PPOB/ZidStore (QRP-/QRZ-), tunggu sebentar agar struk lengkap dengan SN/Token tercetak sekali
+        if (isDigitalQrisOrderId(oid)) {
+            if (!pendingDigitalQrisPrints.has(oid)) {
+                const fallbackTimer = setTimeout(() => {
+                    pendingDigitalQrisPrints.delete(oid);
+                    tryAutoPrintOnce(printKey, qrisText);
+                }, 15000);
+                pendingDigitalQrisPrints.set(oid, fallbackTimer);
+            }
+            return;
+        }
+
+        tryAutoPrintOnce(printKey, qrisText);
+    }
+
+    function handleQrisRowRecord(row) {
+        if (!row || !isPaidQrisStatus(row.status) || !row.order_id) return;
+        const createdAtMs = Date.parse(row.created_at || '') || Date.now();
+        if ((Date.now() - createdAtMs) > 10 * 60 * 1000) return;
+
+        handleIncomingPayment({
+            methodType: 'qris',
+            methodLabel: 'QRIS Barcode',
+            orderId: row.order_id,
+            amount: row.amount,
+            cashierName: row.cashier_name || row.cashier_username || 'Kasir',
+            note: row.note || '',
+            timeMs: createdAtMs,
+            timeStr: formatWibTime(createdAtMs)
+        });
+    }
+
+    function handlePpobRowRecord(row) {
+        if (!isDigitalRowPaidAndSuccess(row)) return;
+        const refId = String(row.ref_id || row.id || '').trim();
+        if (!refId) return;
+        const createdAtMs = Date.parse(row.created_at || '') || Date.now();
+        if (createdAtMs < (appStartedAtMs - 30 * 60 * 1000)) return;
+
+        tryAutoPrintOnce(`print:digital:${refId}`, buildPpobReceiptText(row));
+    }
+
+    function handleTransactionRecord(rawRow, oldRawRow = null, fromRealtime = false) {
+        const tx = normalizeTxRow(rawRow);
+        if (!tx || tx.deleted === true || tx.isDummy === true || tx.trialMode === true || tx.excludeFromReports === true) {
+            return;
+        }
+
+        const oldTx = oldRawRow ? normalizeTxRow(oldRawRow) : null;
+        const oldPayStatus = String(oldTx?.paymentStatus || '').trim().toLowerCase();
+        const transitionedToPaid = fromRealtime && oldTx && oldPayStatus && oldPayStatus !== 'success';
+        const isDigital = isDigitalOrderTx(tx);
+
+        // 1. Cetak otomatis PPOB & ZidStore yang sukses + lunas (Tunai, QRIS, maupun EDC)
+        if (isDigital && isDigitalRowPaidAndSuccess(tx)) {
+            const digitalTs = Number(tx.settledAtMs || tx.paymentConfirmedAtMs || tx.updatedAtMs || tx.createdAtMs || 0);
+            if (digitalTs === 0 || digitalTs >= (appStartedAtMs - 30 * 60 * 1000)) {
+                const refId = String(tx.ref_id || tx.id || '').trim();
+                if (tx.qrisOrderId) {
+                    cancelPendingQrisFallbackPrint(tx.qrisOrderId);
+                }
+                if (refId) {
+                    tryAutoPrintOnce(`print:digital:${refId}`, buildPpobReceiptText(tx));
+                }
+            }
+        }
+
+        // 2. Notifikasi layar & cetak untuk pembayaran non-tunai (EDC / Transfer & backup QRIS)
+        const cls = classifyNonCashTx(tx);
+        if (!cls) return;
+        if (cls.methodType === 'edc' && !isEdcNotifEnabled()) return;
+        if (tx.updatedBy && !transitionedToPaid) return;
+
+        const confirmedAtMs = Number(tx.paymentConfirmedAtMs || tx.settledAtMs || tx.createdAtMs || 0);
+        if (confirmedAtMs > 0 && confirmedAtMs < (appStartedAtMs - 120000)) return;
+
+        handleIncomingPayment({
+            methodType: cls.methodType,
+            methodLabel: cls.methodLabel,
+            txId: tx.id,
+            orderId: tx.qrisOrderId || '',
+            amount: tx.amount,
+            cashierName: tx.name || tx.cashier_name || tx.user || 'Kasir',
+            note: tx.note || '',
+            timeMs: confirmedAtMs || Date.now(),
+            timeStr: formatWibTime(confirmedAtMs || Date.now()),
+            isDigitalOrder: isDigital,
+            rawTx: tx
+        });
+    }
+
+    async function initQrisRealtimeListener() {
+        refreshPrinterStatusBadge();
+        if (typeof window.supabase === 'undefined' || !window.supabase.createClient) {
+            console.warn('[DeX Display] window.supabase belum siap, mencoba lagi...');
+            setTimeout(initQrisRealtimeListener, 1000);
+            return;
+        }
+
+        try {
+            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            console.log('[DeX Display] Terhubung ke Supabase Realtime Rocky Hijab.');
+
+            await Promise.all([
+                syncAdminStoreSettings(),
+                seedBaselinePayments(),
+                refreshDailyTargetProgress(true)
+            ]);
+
+            // 1. DENGARKAN BROADCAST REALTIME (LATENCY < 100ms)
+            const broadcastChannel = supabaseClient.channel('rocky_qris_display');
+            broadcastChannel
+                .on('broadcast', { event: 'qris_payment_success' }, (payload) => {
+                    console.log('[DeX Display] Menerima broadcast payment success:', payload);
+                    if (payload && payload.payload) {
+                        const p = payload.payload;
+                        const isEdc = String(p.methodType || p.paymentChannel || '').toLowerCase() === 'edc';
+                        if (isEdc && !isEdcNotifEnabled()) return;
+                        const ts = p.timestamp || Date.now();
+                        handleIncomingPayment({
+                            methodType: isEdc ? 'edc' : 'qris',
+                            methodLabel: p.methodLabel || (isEdc ? 'Transfer via EDC' : 'QRIS Barcode'),
+                            orderId: p.orderId || '',
+                            txId: p.txId || '',
+                            amount: p.amount,
+                            cashierName: p.cashierName || 'Kasir',
+                            note: p.note || '',
+                            timeMs: ts,
+                            timeStr: p.timeStr || formatWibTime(ts)
+                        });
+                        scheduleTargetRefresh(900);
+                    }
+                })
+                .subscribe((status) => {
+                    console.log('[DeX Display] Status Broadcast Channel:', status);
+                    realtimeChannelsReady.broadcast = (status === 'SUBSCRIBED');
+                    if (status === 'SUBSCRIBED') {
+                        refreshRealtimeBadgeSummary();
+                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                        setRealtimeBadge('status-error', '🔴 Gangguan Realtime (Mode Polling Cadangan Aktif)');
+                    }
+                });
+
+            // 2. DENGARKAN POSTGRES CHANGES QRIS (INSERT & UPDATE)
+            supabaseClient
+                .channel('rocky_qris_db_watch')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'qris_payments' },
+                    (payload) => {
+                        console.log('[DeX Display] Event DB qris_payments:', payload);
+                        if (payload.new) {
+                            handleQrisRowRecord(payload.new);
+                        }
+                    }
+                )
+                .subscribe((status) => {
+                    realtimeChannelsReady.qrisDb = (status === 'SUBSCRIBED');
+                    if (status === 'SUBSCRIBED') refreshRealtimeBadgeSummary();
+                });
+
+            // 3. DENGARKAN POSTGRES CHANGES TRANSACTIONS (EDC, PPOB/ZIDSTORE, BACKUP QRIS & TARGET OMZET)
+            supabaseClient
+                .channel('rocky_tx_display_watch')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'transactions' },
+                    (payload) => {
+                        if (payload.new) {
+                            handleTransactionRecord(payload.new, payload.old || null, true);
+                        }
+                        scheduleTargetRefresh(300);
+                    }
+                )
+                .subscribe((status) => {
+                    realtimeChannelsReady.txDb = (status === 'SUBSCRIBED');
+                    if (status === 'SUBSCRIBED') refreshRealtimeBadgeSummary();
+                });
+
+            // 4. DENGARKAN POSTGRES CHANGES PPOB_TRANSACTIONS (PPOB & ZIDSTORE)
+            supabaseClient
+                .channel('rocky_ppob_display_watch')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'ppob_transactions' },
+                    (payload) => {
+                        if (payload.new) {
+                            handlePpobRowRecord(payload.new);
+                        }
+                    }
+                )
+                .subscribe((status) => {
+                    realtimeChannelsReady.ppobDb = (status === 'SUBSCRIBED');
+                    if (status === 'SUBSCRIBED') refreshRealtimeBadgeSummary();
+                });
+
+            // 5. DENGARKAN UPDATE PENGATURAN TOKO & STRUK DARI ADMIN ONLINE
+            supabaseClient
+                .channel('rocky_admin_settings_watch')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'closings', filter: 'id=eq.__receipt_text_settings' },
+                    (payload) => {
+                        if (payload.new && payload.new.data) {
+                            applyReceiptSettingsData(payload.new.data);
+                        }
+                    }
+                )
+                .subscribe();
+
+            // 6. DENGARKAN UPDATE STATUS / CATATAN HOME DARI ADMIN ONLINE (MUNCUL 10 DETIK)
+            supabaseClient
+                .channel('rocky_admin_status_watch')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'closings', filter: `id=eq.${STAFF_DAILY_NOTE_DOC_ID}` },
+                    (payload) => {
+                        if (payload.new && payload.new.data) {
+                            handleAdminStatusRecord(payload.new.data);
+                        }
+                    }
+                )
+                .subscribe((status) => {
+                    realtimeChannelsReady.adminStatusDb = (status === 'SUBSCRIBED');
+                });
+
+            // 7. DENGARKAN PERUBAHAN JADWAL / NILAI TARGET HARIAN DARI ADMIN
+            supabaseClient
+                .channel('rocky_target_settings_watch')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'targetSettings' },
+                    () => {
+                        refreshDailyTargetProgress(true);
+                    }
+                )
+                .subscribe((status) => {
+                    realtimeChannelsReady.targetDb = (status === 'SUBSCRIBED');
+                });
+
+            // 8. POLLING CADANGAN SETIAP 4 DETIK (ANTI-GAGAL)
+            startQrisPollingFallback();
+        } catch (err) {
+            console.error('[DeX Display] Gagal inisialisasi Supabase realtime:', err);
+            setRealtimeBadge('status-error', '🔴 Gagal konek ke Supabase');
+        }
+    }
+
+    function startQrisPollingFallback() {
+        setInterval(async () => {
+            if (!supabaseClient) return;
+            try {
+                const [qrisRes, txRes, ppobRes, noteRes] = await Promise.all([
+                    supabaseClient
+                        .from('qris_payments')
+                        .select('*')
+                        .order('created_at', { ascending: false })
+                        .limit(5),
+                    supabaseClient
+                        .from('transactions')
+                        .select('id,data')
+                        .order('id', { ascending: false })
+                        .limit(8),
+                    supabaseClient
+                        .from('ppob_transactions')
+                        .select('*')
+                        .order('created_at', { ascending: false })
+                        .limit(5),
+                    supabaseClient
+                        .from('closings')
+                        .select('id,data')
+                        .eq('id', STAFF_DAILY_NOTE_DOC_ID)
+                        .maybeSingle()
+                ]);
+
+                if (!qrisRes.error && Array.isArray(qrisRes.data)) {
+                    for (const row of qrisRes.data) {
+                        handleQrisRowRecord(row);
+                    }
+                }
+
+                if (!txRes.error && Array.isArray(txRes.data)) {
+                    for (const raw of txRes.data) {
+                        handleTransactionRecord(raw, null, false);
+                    }
+                }
+
+                if (!ppobRes.error && Array.isArray(ppobRes.data)) {
+                    for (const row of ppobRes.data) {
+                        handlePpobRowRecord(row);
+                    }
+                }
+
+                if (!noteRes.error && noteRes.data && noteRes.data.data) {
+                    handleAdminStatusRecord(noteRes.data.data);
+                }
+
+                targetPollCycle = (targetPollCycle + 1) % 60;
+                if (targetPollCycle % 3 === 0) {
+                    refreshDailyTargetProgress(targetPollCycle % 15 === 0);
+                }
+            } catch (e) {
+                // Polling silent error
+            }
+        }, 4000);
+    }
+
+    function handleIncomingPayment(data) {
+        const key = resolvePaymentDedupKey(data);
+        if (!key) return;
+
+        // Cetak otomatis struk QRIS atau EDC sesuai jenis transaksi
+        if (data.methodType === 'qris' && data.orderId) {
+            scheduleOrPrintQrisReceipt(data);
+        } else if (data.methodType === 'edc' && !data.isDigitalOrder && data.rawTx) {
+            tryAutoPrintOnce(`print:tx:${data.txId || data.rawTx.id}`, buildEdcReceiptText(data.rawTx));
+        } else if (data.methodType === 'edc' && !data.isDigitalOrder && data.txId) {
+            tryAutoPrintOnce(`print:tx:${data.txId}`, buildEdcReceiptText({
+                id: data.txId,
+                amount: data.amount,
+                note: data.note,
+                name: data.cashierName,
+                paymentLabel: data.methodLabel || 'Transfer via EDC',
+                paymentConfirmedAtMs: data.timeMs || Date.now()
+            }));
+        }
+
+        if (shownPaymentKeys.has(key)) return;
+        rememberSetBounded(shownPaymentKeys, key);
+        displayQrisSuccessPopup(data);
+    }
+
+    // ==========================================
+    // GOOGLE VOICE TTS & TERBILANG BAHASA INDONESIA
+    // ==========================================
+    let currentTtsAudio = null;
+
+    if ('speechSynthesis' in window) {
+        try {
+            window.speechSynthesis.onvoiceschanged = () => {
+                window.speechSynthesis.getVoices();
+            };
+            window.speechSynthesis.getVoices();
+        } catch (e) {}
+    }
+
+    function terbilangRupiah(n) {
+        n = Math.floor(Math.abs(Number(n) || 0));
+        if (n === 0) return 'nol';
+        const satuan = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+        
+        if (n < 12) {
+            return satuan[n];
+        } else if (n < 20) {
+            return terbilangRupiah(n - 10) + ' belas';
+        } else if (n < 100) {
+            const sisa = n % 10;
+            return terbilangRupiah(Math.floor(n / 10)) + ' puluh' + (sisa ? ' ' + terbilangRupiah(sisa) : '');
+        } else if (n < 200) {
+            const sisa = n - 100;
+            return 'seratus' + (sisa ? ' ' + terbilangRupiah(sisa) : '');
+        } else if (n < 1000) {
+            const sisa = n % 100;
+            return terbilangRupiah(Math.floor(n / 100)) + ' ratus' + (sisa ? ' ' + terbilangRupiah(sisa) : '');
+        } else if (n < 2000) {
+            const sisa = n - 1000;
+            return 'seribu' + (sisa ? ' ' + terbilangRupiah(sisa) : '');
+        } else if (n < 1000000) {
+            const sisa = n % 1000;
+            return terbilangRupiah(Math.floor(n / 1000)) + ' ribu' + (sisa ? ' ' + terbilangRupiah(sisa) : '');
+        } else if (n < 1000000000) {
+            const sisa = n % 1000000;
+            return terbilangRupiah(Math.floor(n / 1000000)) + ' juta' + (sisa ? ' ' + terbilangRupiah(sisa) : '');
+        } else if (n < 1000000000000) {
+            const sisa = n % 1000000000;
+            return terbilangRupiah(Math.floor(n / 1000000000)) + ' miliar' + (sisa ? ' ' + terbilangRupiah(sisa) : '');
+        }
+        return n.toString();
+    }
+
+    function speakNativeAndroidTts(text) {
+        try {
+            const bridge = getAndroidBridge();
+            if (bridge && typeof bridge.speakTts === 'function') {
+                return Boolean(bridge.speakTts(text));
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function stopNativeAndroidTts() {
+        try {
+            const bridge = getAndroidBridge();
+            if (bridge && typeof bridge.stopTts === 'function') {
+                bridge.stopTts();
+            }
+        } catch (e) {}
+    }
+
+    function speakGoogleVoice(text) {
+        if (!text) return;
+
+        // Hentikan suara TTS sebelumnya jika masih aktif
+        try {
+            if (currentTtsAudio) {
+                currentTtsAudio.pause();
+                currentTtsAudio.currentTime = 0;
+                currentTtsAudio = null;
+            }
+        } catch (e) {}
+
+        stopNativeAndroidTts();
+        try {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+        } catch (e) {}
+
+        // 1. Coba Google Translate TTS Online Stream (Suara Asli Google)
+        let playedOnline = false;
+        const triggerFallback = () => {
+            if (playedOnline) return;
+            if (!speakNativeAndroidTts(text)) {
+                fallbackWebSpeechSynthesis(text);
+            }
+        };
+
+        try {
+            const googleTtsUrl = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=id&q=' + encodeURIComponent(text);
+            const audio = new Audio(googleTtsUrl);
+            currentTtsAudio = audio;
+
+            audio.onerror = () => {
+                console.warn('[DeX TTS] Google TTS stream error, fallback ke Android/Web Speech.');
+                triggerFallback();
+            };
+
+            const playPromise = audio.play();
+            if (playPromise !== undefined) {
+                playPromise.then(() => {
+                    playedOnline = true;
+                    console.log('[DeX TTS] Berhasil memutar Suara Google:', text);
+                }).catch(err => {
+                    console.warn('[DeX TTS] Play promise error, fallback ke Android/Web Speech:', err);
+                    triggerFallback();
+                });
+            }
+        } catch (err) {
+            console.warn('[DeX TTS] Inisiasi Google Audio error:', err);
+            triggerFallback();
+        }
+    }
+
+    function fallbackWebSpeechSynthesis(text) {
+        if (!('speechSynthesis' in window)) return;
+        try {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'id-ID';
+            utterance.rate = 0.95;
+            utterance.pitch = 1.0;
+
+            const voices = window.speechSynthesis.getVoices();
+            if (voices && voices.length > 0) {
+                const idVoice = voices.find(v => (v.lang === 'id-ID' || v.lang.startsWith('id')) && v.name.toLowerCase().includes('google'))
+                             || voices.find(v => v.lang === 'id-ID' || v.lang.startsWith('id'));
+                if (idVoice) utterance.voice = idVoice;
+            }
+
+            window.speechSynthesis.speak(utterance);
+            console.log('[DeX TTS] Berhasil memutar SpeechSynthesis:', text);
+        } catch (e) {
+            console.warn('[DeX TTS] Web Speech API gagal:', e);
+        }
+    }
+
+    function displayQrisSuccessPopup(data) {
+        const overlay = document.getElementById('qrisSuccessOverlay');
+        const tagEl = document.getElementById('qrisDexTag');
+        const amountEl = document.getElementById('qrisDexAmount');
+        const statusEl = document.getElementById('qrisDexStatus');
+        const methodEl = document.getElementById('qrisDexMethod');
+        const kasirEl = document.getElementById('qrisDexKasir');
+        const noteRow = document.getElementById('qrisDexNoteRow');
+        const noteEl = document.getElementById('qrisDexNote');
+        const timeEl = document.getElementById('qrisDexTime');
+        const orderLabelEl = document.getElementById('qrisDexOrderLabel');
+        const orderIdEl = document.getElementById('qrisDexOrderId');
+        const progressBar = document.getElementById('qrisDexProgress');
+
+        if (!overlay) return;
+
+        const isEdc = String(data.methodType || '').toLowerCase() === 'edc';
+        overlay.classList.toggle('is-edc', isEdc);
+
+        if (tagEl) {
+            tagEl.textContent = isEdc ? 'PEMBAYARAN EDC / TRANSFER BERHASIL' : 'PEMBAYARAN QRIS BERHASIL';
+        }
+        if (statusEl) {
+            statusEl.textContent = isEdc ? 'LUNAS (EDC)' : 'Payment successful';
+        }
+        if (methodEl) {
+            methodEl.textContent = data.methodLabel || (isEdc ? 'Transfer via EDC' : 'QRIS Barcode');
+        }
+        if (orderLabelEl) {
+            orderLabelEl.textContent = isEdc ? 'ID Transaksi' : 'Order ID';
+        }
+
+        // Simpan status pause slideshow sebelum popup
+        wasPausedBeforePopup = isPaused;
+        if (!isPaused && !slideshowArea.classList.contains('hidden')) {
+            if (timer) clearTimeout(timer);
+        }
+
+        const amountNum = Number(data.amount || 0);
+        const amountFormatted = amountNum.toLocaleString('id-ID');
+        const cleanNote = String(data.note || '').trim();
+        const refCode = String(data.orderId || data.txId || '-').trim() || '-';
+
+        if (amountEl) amountEl.textContent = `Rp ${amountFormatted}`;
+        if (kasirEl) kasirEl.textContent = data.cashierName || 'Kasir';
+        if (timeEl) timeEl.textContent = data.timeStr || formatWibTime(Date.now());
+        if (orderIdEl) orderIdEl.textContent = refCode;
+
+        if (noteRow && noteEl) {
+            if (cleanNote && cleanNote !== '-') {
+                noteEl.textContent = cleanNote;
+                noteRow.classList.remove('hidden');
+            } else {
+                noteRow.classList.add('hidden');
+            }
+        }
+        updateStoreThanksText(currentStoreName);
+
+        // 1. Putar Sound Effect Notifikasi Sukses (qris_success.mp3)
+        playQrisSuccessSfx();
+
+        // 2. Ucapkan Suara Google: "Pembayaran diterima, [terbilang] rupiah"
+        const spokenText = amountNum > 0
+            ? (isEdc
+                ? `Pembayaran transfer EDC diterima, ${terbilangRupiah(amountNum)} rupiah`
+                : `Pembayaran diterima, ${terbilangRupiah(amountNum)} rupiah`)
+            : (isEdc ? 'Pembayaran transfer EDC berhasil diterima' : 'Pembayaran QRIS berhasil diterima');
+
+        if (qrisVoiceTimer) clearTimeout(qrisVoiceTimer);
+        qrisVoiceTimer = setTimeout(() => {
+            speakGoogleVoice(spokenText);
+        }, 1400);
+
+        overlay.classList.remove('hidden');
+
+        const DURATION_MS = 7500;
+        const startTime = Date.now();
+
+        if (qrisOverlayTimer) clearTimeout(qrisOverlayTimer);
+        if (qrisProgressInterval) clearInterval(qrisProgressInterval);
+
+        if (progressBar) {
+            progressBar.style.width = '100%';
+            qrisProgressInterval = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const ratio = Math.max(0, 1 - (elapsed / DURATION_MS));
+                progressBar.style.width = `${(ratio * 100).toFixed(1)}%`;
+                if (elapsed >= DURATION_MS) {
+                    clearInterval(qrisProgressInterval);
+                }
+            }, 50);
+        }
+
+        qrisOverlayTimer = setTimeout(() => {
+            closeQrisSuccessPopup();
+        }, DURATION_MS);
+    }
+
+    function closeQrisSuccessPopup() {
+        const overlay = document.getElementById('qrisSuccessOverlay');
+        if (overlay) {
+            overlay.classList.add('hidden');
+        }
+        if (qrisOverlayTimer) clearTimeout(qrisOverlayTimer);
+        if (qrisProgressInterval) clearInterval(qrisProgressInterval);
+        if (qrisVoiceTimer) clearTimeout(qrisVoiceTimer);
+
+        stopQrisSuccessSfx();
+        stopNativeAndroidTts();
+        if (currentTtsAudio) {
+            try {
+                currentTtsAudio.pause();
+                currentTtsAudio.currentTime = 0;
+                currentTtsAudio = null;
+            } catch (e) {}
+        }
+        if ('speechSynthesis' in window) {
+            try {
+                window.speechSynthesis.cancel();
+            } catch (e) {}
+        }
+
+        if (!wasPausedBeforePopup && !slideshowArea.classList.contains('hidden')) {
+            const file = mediaFiles[currentIndex];
+            if (file && !file.type.startsWith('video/')) {
+                const durationSecs = parseInt(durationInput.value) || 5;
+                timer = setTimeout(nextMedia, durationSecs * 1000);
+            }
+        }
+    }
+
+    function displayAdminStatusPopup(data) {
+        const overlay = document.getElementById('adminStatusOverlay');
+        const msgEl = document.getElementById('adminStatusMessage');
+        const metaEl = document.getElementById('adminStatusMeta');
+        const progressEl = document.getElementById('adminStatusProgress');
+        if (!overlay) return;
+
+        const noteText = String(data?.note || '').trim();
+        if (!noteText) return;
+
+        const updater = String(data?.updatedByName || 'Admin').trim() || 'Admin';
+        const timeStr = formatWibTime(data?.updatedAtMs || Date.now());
+        if (msgEl) msgEl.textContent = noteText;
+        if (metaEl) metaEl.textContent = `Dari ${updater} • ${timeStr}`;
+
+        playCashierChime();
+
+        const hasUrl = /https?:\/\/\S+/i.test(noteText);
+        const nonUrlText = noteText.replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim();
+        const spokenAdminText = nonUrlText
+            ? `Update status dari Admin. ${nonUrlText.slice(0, 180)}`
+            : (hasUrl ? 'Ada update status baru dari Admin' : 'Update status baru dari Admin');
+
+        if (adminStatusVoiceTimer) clearTimeout(adminStatusVoiceTimer);
+        adminStatusVoiceTimer = setTimeout(() => {
+            speakGoogleVoice(spokenAdminText);
+        }, 700);
+
+        overlay.classList.remove('hidden');
+
+        if (adminStatusOverlayTimer) clearTimeout(adminStatusOverlayTimer);
+        if (adminStatusProgressInterval) clearInterval(adminStatusProgressInterval);
+
+        const startTime = Date.now();
+        if (progressEl) {
+            progressEl.style.width = '100%';
+            adminStatusProgressInterval = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const ratio = Math.max(0, 1 - (elapsed / ADMIN_STATUS_DURATION_MS));
+                progressEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+                if (elapsed >= ADMIN_STATUS_DURATION_MS) {
+                    clearInterval(adminStatusProgressInterval);
+                    adminStatusProgressInterval = null;
+                }
+            }, 50);
+        }
+
+        adminStatusOverlayTimer = setTimeout(() => {
+            closeAdminStatusPopup();
+        }, ADMIN_STATUS_DURATION_MS);
+    }
+
+    function closeAdminStatusPopup() {
+        const overlay = document.getElementById('adminStatusOverlay');
+        if (overlay) {
+            overlay.classList.add('hidden');
+        }
+        if (adminStatusOverlayTimer) {
+            clearTimeout(adminStatusOverlayTimer);
+            adminStatusOverlayTimer = null;
+        }
+        if (adminStatusProgressInterval) {
+            clearInterval(adminStatusProgressInterval);
+            adminStatusProgressInterval = null;
+        }
+        if (adminStatusVoiceTimer) {
+            clearTimeout(adminStatusVoiceTimer);
+            adminStatusVoiceTimer = null;
+        }
+    }
+
+    function playQrisSuccessSfx() {
+        try {
+            const sfxEl = document.getElementById('qrisSfxAudio');
+            if (sfxEl) {
+                sfxEl.currentTime = 0;
+                const p = sfxEl.play();
+                if (p !== undefined) {
+                    p.catch(err => {
+                        console.warn("[DeX Display] Gagal memutar sfx element, fallback:", err);
+                        playAudioFallback();
+                    });
+                }
+                return;
+            }
+        } catch (e) {
+            console.warn("[DeX Display] Error sfx element:", e);
+        }
+        playAudioFallback();
+    }
+
+    function playAudioFallback() {
+        try {
+            if (!qrisSfxAudioElement) {
+                qrisSfxAudioElement = new Audio('qris_success.mp3');
+            }
+            qrisSfxAudioElement.currentTime = 0;
+            qrisSfxAudioElement.play().catch(e => {
+                console.warn("[DeX Display] Fallback audio gagal, gunakan chime oscillator:", e);
+                playCashierChime();
+            });
+        } catch (e) {
+            playCashierChime();
+        }
+    }
+
+    function stopQrisSuccessSfx() {
+        try {
+            const sfxEl = document.getElementById('qrisSfxAudio');
+            if (sfxEl) {
+                sfxEl.pause();
+                sfxEl.currentTime = 0;
+            }
+        } catch (e) {}
+        try {
+            if (qrisSfxAudioElement) {
+                qrisSfxAudioElement.pause();
+                qrisSfxAudioElement.currentTime = 0;
+            }
+        } catch (e) {}
+    }
+
+    function playCashierChime() {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+                ctx.resume();
+            }
+            const now = ctx.currentTime;
+
+            // Nada 1: E5 (659.25 Hz)
+            const osc1 = ctx.createOscillator();
+            const gain1 = ctx.createGain();
+            osc1.type = 'sine';
+            osc1.frequency.setValueAtTime(659.25, now);
+            gain1.gain.setValueAtTime(0, now);
+            gain1.gain.linearRampToValueAtTime(0.35, now + 0.03);
+            gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+            osc1.connect(gain1);
+            gain1.connect(ctx.destination);
+            osc1.start(now);
+            osc1.stop(now + 0.65);
+
+            // Nada 2: A5 (880.00 Hz) - Harmoni Major
+            const osc2 = ctx.createOscillator();
+            const gain2 = ctx.createGain();
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(880.00, now + 0.14);
+            gain2.gain.setValueAtTime(0, now + 0.14);
+            gain2.gain.linearRampToValueAtTime(0.45, now + 0.17);
+            gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+            osc2.connect(gain2);
+            gain2.connect(ctx.destination);
+            osc2.start(now + 0.14);
+            osc2.stop(now + 1.25);
+        } catch (e) {
+            console.warn("[DeX Display] Gagal memutar audio chime:", e);
+        }
+    }
+
+    // Pastikan layar selalu terjaga menyala selama Samdex Display terbuka
+    setAndroidKeepScreenOn(true);
+    requestWakeLock();
+
+    // Mulai dengarkan Realtime Supabase
+    initQrisRealtimeListener();
+});
+
