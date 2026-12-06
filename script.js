@@ -2808,9 +2808,81 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         }
     }
 
+    // ==========================================
+    // REMOTE LAYAR HOST STATUS (WI-FI LOKAL + RELAY)
+    // ==========================================
+    const remoteHostStatusEl = document.getElementById('remoteHostStatus');
+    const remoteAccessStatusEl = document.getElementById('remoteAccessStatus');
+    const toggleRemoteScreenBtn = document.getElementById('toggleRemoteScreenBtn');
+    const openAccessibilityBtn = document.getElementById('openAccessibilityBtn');
+
+    function refreshRemoteHostCard() {
+        const bridge = getAndroidBridge();
+        if (!bridge || typeof bridge.getScreenRemoteStatusJson !== 'function') {
+            if (remoteHostStatusEl) remoteHostStatusEl.textContent = '⚪ Remote Layar hanya tersedia di aplikasi Android';
+            if (toggleRemoteScreenBtn) toggleRemoteScreenBtn.disabled = true;
+            if (openAccessibilityBtn) openAccessibilityBtn.disabled = true;
+            return;
+        }
+        try {
+            const st = JSON.parse(bridge.getScreenRemoteStatusJson() || '{}');
+            const isRun = Boolean(st.running);
+            const accOn = Boolean(st.accessibilityOn);
+            const ipStr = st.localIp ? `http://${st.localIp}:${st.port || 8899}` : 'Menunggu Wi-Fi';
+
+            if (remoteHostStatusEl) {
+                remoteHostStatusEl.className = `remote-host-status ${isRun ? 'is-ok' : ''}`;
+                remoteHostStatusEl.textContent = isRun
+                    ? `🟢 Remote Layar Aktif (${ipStr} + Cloud Relay)`
+                    : `⚪ Remote Layar: Nonaktif (${ipStr})`;
+            }
+            if (remoteAccessStatusEl) {
+                remoteAccessStatusEl.className = `remote-host-status ${accOn ? 'is-ok' : 'is-warn'}`;
+                remoteAccessStatusEl.textContent = accOn
+                    ? '🟢 Izin Sentuh (Accessibility): Siap Diklik dari Jauh'
+                    : '🟠 Izin Sentuh (Accessibility): Belum Aktif (Lihat saja)';
+            }
+            if (toggleRemoteScreenBtn) {
+                toggleRemoteScreenBtn.textContent = isRun ? '⏹️ Matikan Remote Layar' : '🖥️ Aktifkan Remote Layar';
+                toggleRemoteScreenBtn.classList.toggle('remote-start-btn', !isRun);
+                toggleRemoteScreenBtn.classList.toggle('remote-stop-btn', isRun);
+            }
+        } catch (_) {}
+    }
+
+    if (toggleRemoteScreenBtn) {
+        toggleRemoteScreenBtn.addEventListener('click', () => {
+            const bridge = getAndroidBridge();
+            if (!bridge || typeof bridge.getScreenRemoteStatusJson !== 'function') return;
+            try {
+                const st = JSON.parse(bridge.getScreenRemoteStatusJson() || '{}');
+                if (st.running && typeof bridge.stopScreenRemote === 'function') {
+                    bridge.stopScreenRemote();
+                } else if (typeof bridge.startScreenRemote === 'function') {
+                    bridge.startScreenRemote();
+                }
+            } catch (_) {}
+        });
+    }
+
+    if (openAccessibilityBtn) {
+        openAccessibilityBtn.addEventListener('click', () => {
+            const bridge = getAndroidBridge();
+            if (bridge && typeof bridge.openAccessibilitySettings === 'function') {
+                bridge.openAccessibilitySettings();
+            }
+        });
+    }
+
+    window.onSamdexRemoteStatusChanged = () => {
+        refreshRemoteHostCard();
+    };
+
     // Pastikan layar selalu terjaga menyala selama Samdex Display terbuka
     setAndroidKeepScreenOn(true);
     requestWakeLock();
+    refreshRemoteHostCard();
+    setInterval(refreshRemoteHostCard, 5000);
 
     // Mulai dengarkan Realtime Supabase
     initQrisRealtimeListener();

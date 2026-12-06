@@ -958,3 +958,33 @@ button#resetBtn:hover {
     pointer-events: none;
     max-width: min(82vw, 360px);
 }
+
+.remote-host-card {
+    background: #172030;
+    border: 1px solid #2b3a55;
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+
+.remote-host-status {
+    font-size: 0.88em;
+    font-weight: 700;
+    color: #cbd5e1;
+    margin-bottom: 6px;
+}
+
+.remote-host-status.is-ok {
+    color: #34d399;
+}
+
+.remote-host-status.is-warn {
+    color: #fbbf24;
+}
+
+.media-action-btn.remote-start-btn {
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+}
+
+.media-action-btn.remote-stop-btn {
+    background: linear-gradient(135deg, #dc2626, #b91c1c);
+}
