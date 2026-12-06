@@ -19,10 +19,23 @@
         </div>
         
         <div class="input-group">
-            <label for="mediaFiles">1. Pilih Foto & Video Produk:</label>
-            <input type="file" id="mediaFiles" accept="image/*,video/*" multiple>
+            <label>1. Foto &amp; Video Produk (Manual + Auto Bot Telegram):</label>
+            <input type="file" id="mediaAddFiles" accept="image/*,video/*" multiple class="hidden-file-input">
+            <input type="file" id="mediaFiles" accept="image/*,video/*" multiple class="hidden-file-input">
+            <div class="media-btn-row">
+                <button type="button" id="addMediaBtn" class="media-action-btn add-btn">➕ Tambah Foto / Video</button>
+                <button type="button" id="replaceMediaBtn" class="media-action-btn replace-btn">🔄 Ganti Semua Manual</button>
+            </div>
             <span id="mediaStatus" class="status-text"></span>
-            <small>Pilih banyak file sekaligus (Tahan layar / Ctrl+Click).</small>
+            <span id="botSyncStatus" class="bot-sync-status">🤖 Bot Telegram: Mengecek sinkronisasi slide...</span>
+            <div id="mediaQueuePanel" class="media-queue-panel hidden">
+                <div class="media-queue-header">
+                    <span id="mediaQueueCount">Daftar Slide (0)</span>
+                    <button type="button" id="toggleMediaListBtn" class="media-queue-toggle">👁️ Lihat / Atur</button>
+                </div>
+                <div id="mediaQueueList" class="media-queue-list hidden"></div>
+            </div>
+            <small>Klik <b>➕ Tambah</b> untuk menambah 1/banyak foto tanpa hapus yang lama, kirim lewat <b>Bot Telegram</b> (otomatis masuk!), atau <b>Bagikan / Share</b> dari galeri HP.</small>
         </div>
 
         <div class="input-group">
@@ -73,7 +86,9 @@
         <div class="instructions">
             <h3>Cara Kerja:</h3>
             <ul>
-                <li>File yang dipilih otomatis tersimpan di memori. Besok lu tinggal klik Mulai aja!</li>
+                <li>File Manual &amp; kiriman Bot Telegram otomatis tersimpan offline di memori HP Samsung (`IndexedDB`).</li>
+                <li><b>Otomatis Terima dari Bot Telegram:</b> Foto atau video (≤ 20 MB) yang dikirim ke Bot Telegram Rocky Hijab langsung masuk &amp; diputar di slideshow; hapus dari Bot (`/slides`) otomatis bersih di TV tanpa menghapus file Manual.</li>
+                <li><b>Tambah Manual Tanpa Ulang:</b> Gunakan tombol <b>➕ Tambah Foto / Video</b> atau menu <b>Bagikan (Share) → Samdex Display</b> di HP Samsung.</li>
                 <li>Layar akan dipaksa menyala terus (Wake Lock aktif).</li>
                 <li>Untuk keluar, tekan tombol <b>ESC</b> atau tap layar dan klik <b>"Tutup"</b>.</li>
                 <li><b>Realtime QRIS &amp; EDC:</b> Saat kasir staf selesai transaksi QRIS, EDC/Transfer, maupun PPOB/ZidStore, notifikasi langsung muncul di layar ini!</li>
@@ -122,6 +137,7 @@
             
             <button id="prevBtn" class="nav-btn left-nav">❮</button>
             <button id="nextBtn" class="nav-btn right-nav">❯</button>
+            <div id="liveSyncToast" class="live-sync-toast hidden"></div>
         </div>
     </div>
 

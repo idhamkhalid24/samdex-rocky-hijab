@@ -1,17 +1,26 @@
 document.addEventListener('DOMContentLoaded', () => {
     // Input Elements
+    const addFileInput = document.getElementById('mediaAddFiles');
     const fileInput = document.getElementById('mediaFiles');
+    const addMediaBtn = document.getElementById('addMediaBtn');
+    const replaceMediaBtn = document.getElementById('replaceMediaBtn');
     const durationInput = document.getElementById('photoDuration');
     const audioInput = document.getElementById('audioFiles');
-    const bgInput = document.getElementById('bgFile'); 
+    const bgInput = document.getElementById('bgFile');
     const muteCheckbox = document.getElementById('muteVideo');
     const enableEdcCheckbox = document.getElementById('enableEdcNotif');
     const autoPrintCheckbox = document.getElementById('autoPrintReceipt');
     const startBtn = document.getElementById('startBtn');
     const resetBtn = document.getElementById('resetBtn');
-    
-    // Status Text
+
+    // Status Text & Queue UI
     const mediaStatus = document.getElementById('mediaStatus');
+    const botSyncStatus = document.getElementById('botSyncStatus');
+    const mediaQueuePanel = document.getElementById('mediaQueuePanel');
+    const mediaQueueCount = document.getElementById('mediaQueueCount');
+    const toggleMediaListBtn = document.getElementById('toggleMediaListBtn');
+    const mediaQueueList = document.getElementById('mediaQueueList');
+    const liveSyncToast = document.getElementById('liveSyncToast');
     const audioStatus = document.getElementById('audioStatus');
     const bgStatus = document.getElementById('bgStatus');
 
@@ -20,7 +29,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const slideshowArea = document.getElementById('slideshowArea');
     const imageDisplay = document.getElementById('imageDisplay');
     const videoDisplay = document.getElementById('videoDisplay');
-    
+
     // Background Elements
     const bgLeftContainer = document.getElementById('bgLeftContainer');
     const bgRightContainer = document.getElementById('bgRightContainer');
@@ -36,7 +45,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const nextBtn = document.getElementById('nextBtn');
 
     // State Variables
-    let mediaFiles = [];
+    let manualMediaFiles = [];
+    let botMediaItems = [];
+    let dismissedBotIds = new Set();
+    let prioritySlideQueue = [];
+    let isMediaListExpanded = false;
+    let activeMediaObjectUrl = null;
+    let liveSyncToastTimer = null;
+
     let audioFilesList = [];
     let customBgFile = null;
     let currentIndex = 0;
@@ -47,28 +63,219 @@ document.addEventListener('DOMContentLoaded', () => {
     let bgAudio = new Audio();
 
     // ==========================================
+    // MEDIA NORMALIZATION & QUEUE HELPERS
+    // ==========================================
+    function makeManualEntry(blob, name, mime, size, idx = 0) {
+        return {
+            id: `man_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            source: 'manual',
+            name: String(name || `Media_${idx + 1}`),
+            type: String(mime || (blob && blob.type) || 'image/jpeg').toLowerCase(),
+            size: Number(size || (blob && blob.size) || 0),
+            blob,
+            createdAtMs: Date.now()
+        };
+    }
+
+    function resolveItemBlob(item) {
+        if (!item) return null;
+        if (item instanceof Blob) return item;
+        if (item.blob instanceof Blob) return item.blob;
+        return null;
+    }
+
+    function resolveItemMime(item) {
+        if (!item) return 'image/jpeg';
+        const m = item.type || (item.blob && item.blob.type) || '';
+        return String(m || 'image/jpeg').toLowerCase();
+    }
+
+    function resolveItemName(item, idx = 0) {
+        if (!item) return `Media #${idx + 1}`;
+        return String(item.caption || item.name || item.fileName || `Media #${idx + 1}`);
+    }
+
+    function resolveItemSize(item) {
+        if (!item) return 0;
+        return Number(item.size || (item.blob && item.blob.size) || 0);
+    }
+
+    function resolveItemKey(item, idx = 0) {
+        if (!item) return `idx:${idx}`;
+        if (item.botId) return `bot:${item.botId}`;
+        if (item.id) return `man:${item.id}`;
+        return `man:${resolveItemName(item, idx)}:${resolveItemSize(item)}`;
+    }
+
+    function formatShortBytes(bytes) {
+        if (!bytes || bytes <= 0) return '-';
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function getCombinedPlaylist() {
+        const list = [];
+        for (const item of manualMediaFiles) {
+            if (resolveItemBlob(item)) list.push(item);
+        }
+        for (const item of botMediaItems) {
+            if (resolveItemBlob(item)) list.push(item);
+        }
+        return list;
+    }
+
+    function setBotSyncStatus(text, isOffline = false) {
+        if (!botSyncStatus) return;
+        botSyncStatus.textContent = text;
+        botSyncStatus.classList.toggle('is-offline', Boolean(isOffline));
+    }
+
+    function showLiveSyncToast(text) {
+        if (!liveSyncToast || !slideshowArea || slideshowArea.classList.contains('hidden')) return;
+        liveSyncToast.textContent = text;
+        liveSyncToast.classList.remove('hidden');
+        if (liveSyncToastTimer) clearTimeout(liveSyncToastTimer);
+        liveSyncToastTimer = setTimeout(() => {
+            if (liveSyncToast) liveSyncToast.classList.add('hidden');
+        }, 4200);
+    }
+
+    function renderMediaManagerUI() {
+        const playlist = getCombinedPlaylist();
+        const manualCount = manualMediaFiles.filter((x) => Boolean(resolveItemBlob(x))).length;
+        const botCount = botMediaItems.filter((x) => Boolean(resolveItemBlob(x))).length;
+        const total = playlist.length;
+
+        if (startBtn) startBtn.disabled = (total === 0);
+
+        if (mediaStatus) {
+            mediaStatus.innerText = total > 0
+                ? `✔️ Siap diputar: ${total} file (Manual: ${manualCount} | 🤖 Bot: ${botCount})`
+                : '';
+        }
+
+        if (mediaQueuePanel && mediaQueueCount) {
+            if (total === 0) {
+                mediaQueuePanel.classList.add('hidden');
+            } else {
+                mediaQueuePanel.classList.remove('hidden');
+                mediaQueueCount.textContent = `Daftar Slide (${total})`;
+            }
+        }
+
+        if (!mediaQueueList || !isMediaListExpanded) return;
+        mediaQueueList.innerHTML = '';
+
+        const renderEntry = (item, idx, isBot) => {
+            const row = document.createElement('div');
+            row.className = 'media-queue-item';
+
+            const icon = document.createElement('span');
+            icon.className = 'media-queue-icon';
+            icon.textContent = resolveItemMime(item).startsWith('video/') ? '🎬' : '🖼️';
+
+            const info = document.createElement('div');
+            info.className = 'media-queue-info';
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'media-queue-name';
+            nameEl.textContent = resolveItemName(item, idx);
+
+            const metaEl = document.createElement('div');
+            metaEl.className = 'media-queue-meta';
+
+            const badge = document.createElement('span');
+            badge.className = `media-badge ${isBot ? 'bot' : 'manual'}`;
+            badge.textContent = isBot ? '🤖 Bot Telegram' : '📁 Manual HP';
+
+            const sizeSpan = document.createElement('span');
+            sizeSpan.textContent = formatShortBytes(resolveItemSize(item));
+
+            metaEl.appendChild(badge);
+            metaEl.appendChild(sizeSpan);
+            info.appendChild(nameEl);
+            info.appendChild(metaEl);
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'media-queue-del';
+            delBtn.textContent = '×';
+            delBtn.title = isBot ? 'Keluarkan dari HP (di Bot atur lewat /slides)' : 'Hapus slide ini';
+            delBtn.addEventListener('click', () => {
+                if (isBot && item.botId) {
+                    botMediaItems = botMediaItems.filter((b) => b.botId !== item.botId);
+                    dismissedBotIds.add(item.botId);
+                    saveToDB('botMediaItems', botMediaItems);
+                    saveToDB('dismissedBotIds', Array.from(dismissedBotIds));
+                } else {
+                    manualMediaFiles.splice(idx, 1);
+                    saveToDB('mediaFiles', manualMediaFiles);
+                }
+                renderMediaManagerUI();
+            });
+
+            row.appendChild(icon);
+            row.appendChild(info);
+            row.appendChild(delBtn);
+            mediaQueueList.appendChild(row);
+        };
+
+        manualMediaFiles.forEach((item, idx) => {
+            if (resolveItemBlob(item)) renderEntry(item, idx, false);
+        });
+        botMediaItems.forEach((item, idx) => {
+            if (resolveItemBlob(item)) renderEntry(item, idx, true);
+        });
+    }
+
+    if (toggleMediaListBtn && mediaQueueList) {
+        toggleMediaListBtn.addEventListener('click', () => {
+            isMediaListExpanded = !isMediaListExpanded;
+            mediaQueueList.classList.toggle('hidden', !isMediaListExpanded);
+            toggleMediaListBtn.textContent = isMediaListExpanded ? '🙈 Tutup Daftar' : '👁️ Lihat / Atur';
+            if (isMediaListExpanded) renderMediaManagerUI();
+        });
+    }
+
+    if (addMediaBtn && addFileInput) {
+        addMediaBtn.addEventListener('click', () => addFileInput.click());
+    }
+    if (replaceMediaBtn && fileInput) {
+        replaceMediaBtn.addEventListener('click', () => fileInput.click());
+    }
+
+    // ==========================================
     // INDEXEDDB SETUP (AUTO-SAVE FITUR)
     // ==========================================
     const DB_NAME = 'RockySignageDB';
     const STORE_NAME = 'filesStore';
     let db;
+    let resolveLoadSaved = null;
+    const loadSavedPromise = new Promise((resolve) => {
+        resolveLoadSaved = resolve;
+    });
 
     const request = indexedDB.open(DB_NAME, 1);
-    
+
     request.onupgradeneeded = (e) => {
         db = e.target.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
             db.createObjectStore(STORE_NAME);
         }
     };
-    
+
     request.onsuccess = (e) => {
         db = e.target.result;
-        loadSavedData();
+        loadSavedData().finally(() => {
+            if (resolveLoadSaved) resolveLoadSaved();
+            drainAndroidSharedMedia();
+        });
     };
-    
+
     request.onerror = (e) => {
         console.error("Gagal buka IndexedDB", e);
+        if (resolveLoadSaved) resolveLoadSaved();
     };
 
     function saveToDB(key, value) {
@@ -97,77 +304,108 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function loadSavedData() {
         try {
-            const savedMedia = await getFromDB('mediaFiles');
-            if (savedMedia && savedMedia.length > 0) {
-                mediaFiles = savedMedia;
-                startBtn.disabled = false;
-                mediaStatus.innerText = `✔️ Tersimpan: ${mediaFiles.length} file`;
+            const [savedMedia, savedBotMedia, savedDismissed, savedAudio, savedBg, savedDur, savedMute, savedEdc, savedAutoPrint] = await Promise.all([
+                getFromDB('mediaFiles'),
+                getFromDB('botMediaItems'),
+                getFromDB('dismissedBotIds'),
+                getFromDB('audioFiles'),
+                getFromDB('bgFile'),
+                getFromDB('duration'),
+                getFromDB('mute'),
+                getFromDB('enableEdcNotif'),
+                getFromDB('autoPrintReceipt')
+            ]);
+
+            if (Array.isArray(savedMedia) && savedMedia.length > 0) {
+                manualMediaFiles = savedMedia.filter((x) => Boolean(resolveItemBlob(x)));
             }
-            
-            const savedAudio = await getFromDB('audioFiles');
+            if (Array.isArray(savedBotMedia) && savedBotMedia.length > 0) {
+                botMediaItems = savedBotMedia.filter((x) => Boolean(resolveItemBlob(x)));
+            }
+            if (Array.isArray(savedDismissed)) {
+                dismissedBotIds = new Set(savedDismissed.map(String));
+            }
+            renderMediaManagerUI();
+            if (botMediaItems.length > 0) {
+                setBotSyncStatus(`🤖 Bot Telegram: ${botMediaItems.length} media tersimpan offline (Menunggu cek server...)`, false);
+            }
+
             if (savedAudio && savedAudio.length > 0) {
                 audioFilesList = savedAudio;
                 audioStatus.innerText = `✔️ Tersimpan: ${audioFilesList.length} lagu`;
             }
 
-            const savedBg = await getFromDB('bgFile');
             if (savedBg) {
                 customBgFile = savedBg;
                 bgStatus.innerText = `✔️ Tersimpan: ${customBgFile.name}`;
             }
 
-            const savedDur = await getFromDB('duration');
             if (savedDur) durationInput.value = savedDur;
-
-            const savedMute = await getFromDB('mute');
             if (savedMute !== null && savedMute !== undefined) muteCheckbox.checked = Boolean(savedMute);
-
-            const savedEdc = await getFromDB('enableEdcNotif');
             if (savedEdc !== null && savedEdc !== undefined && enableEdcCheckbox) {
                 enableEdcCheckbox.checked = Boolean(savedEdc);
             }
-
-            const savedAutoPrint = await getFromDB('autoPrintReceipt');
             if (savedAutoPrint !== null && savedAutoPrint !== undefined && autoPrintCheckbox) {
                 autoPrintCheckbox.checked = Boolean(savedAutoPrint);
             }
-        } catch(err) {
+        } catch (err) {
             console.log("Error loading saved data", err);
         }
     }
 
     resetBtn.addEventListener('click', () => {
-        if (confirm('Yakin mau hapus semua file yang tersimpan di memori?')) {
+        if (confirm('Yakin mau hapus semua file tersimpan di memori HP? (Slide yang masih aktif di Bot Telegram akan disinkron ulang otomatis bila online.)')) {
             if (db) {
                 const tx = db.transaction(STORE_NAME, 'readwrite');
                 tx.objectStore(STORE_NAME).clear();
             }
-            mediaFiles = [];
+            manualMediaFiles = [];
+            botMediaItems = [];
+            dismissedBotIds.clear();
+            prioritySlideQueue = [];
             audioFilesList = [];
             customBgFile = null;
-            startBtn.disabled = true;
-            
+
             mediaStatus.innerText = '';
             audioStatus.innerText = '';
             bgStatus.innerText = '';
-            
+
+            if (addFileInput) addFileInput.value = '';
             fileInput.value = '';
             audioInput.value = '';
             bgInput.value = '';
-            
-            alert('Data berhasil dihapus. Memori sudah bersih.');
+            renderMediaManagerUI();
+
+            alert('Memori lokal bersih. Jika Bot Telegram punya slide aktif, akan otomatis disinkronkan lagi.');
+            if (typeof syncBotDisplayMedia === 'function') {
+                syncBotDisplayMedia(true);
+            }
         }
     });
 
     // ==========================================
-    // LISTENER INPUT FILE -> SAVE KE DB
+    // LISTENER INPUT FILE & SHARE -> SAVE KE DB
     // ==========================================
+    if (addFileInput) {
+        addFileInput.addEventListener('change', (e) => {
+            const picked = Array.from(e.target.files || []);
+            if (picked.length > 0) {
+                const newItems = picked.map((f, i) => makeManualEntry(f, f.name, f.type, f.size, i));
+                manualMediaFiles = [...manualMediaFiles, ...newItems];
+                saveToDB('mediaFiles', manualMediaFiles);
+                renderMediaManagerUI();
+                addFileInput.value = '';
+            }
+        });
+    }
+
     fileInput.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) {
-            mediaFiles = Array.from(e.target.files);
-            startBtn.disabled = false;
-            saveToDB('mediaFiles', mediaFiles);
-            mediaStatus.innerText = `✔️ Terpilih: ${mediaFiles.length} file`;
+        const picked = Array.from(e.target.files || []);
+        if (picked.length > 0) {
+            manualMediaFiles = picked.map((f, i) => makeManualEntry(f, f.name, f.type, f.size, i));
+            saveToDB('mediaFiles', manualMediaFiles);
+            renderMediaManagerUI();
+            fileInput.value = '';
         }
     });
 
@@ -187,6 +425,62 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    let shareDrainInFlight = false;
+    async function drainAndroidSharedMedia() {
+        if (shareDrainInFlight) return;
+        shareDrainInFlight = true;
+        try {
+            await loadSavedPromise;
+            const bridge = getAndroidBridge();
+            if (!bridge || typeof bridge.getPendingSharedMediaJson !== 'function') return;
+            const rawJson = bridge.getPendingSharedMediaJson();
+            if (!rawJson || rawJson === '[]') return;
+            let items = [];
+            try {
+                items = JSON.parse(rawJson);
+            } catch (_) {
+                items = [];
+            }
+            if (!Array.isArray(items) || items.length === 0) return;
+
+            let importedCount = 0;
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                if (!item || !item.id || !item.localFileName) continue;
+                try {
+                    const res = await fetch(`__shared_inbox/${encodeURIComponent(item.localFileName)}`, { cache: 'no-store' });
+                    if (!res.ok) continue;
+                    const blob = await res.blob();
+                    if (!blob || blob.size <= 0) continue;
+                    const entry = makeManualEntry(blob, item.fileName || item.localFileName, item.mimeType || blob.type, blob.size, i);
+                    entry.id = `share_${item.id}`;
+                    manualMediaFiles.push(entry);
+                    importedCount++;
+                    if (!slideshowArea.classList.contains('hidden')) {
+                        prioritySlideQueue.push(resolveItemKey(entry));
+                    }
+                    if (typeof bridge.consumeSharedMedia === 'function') {
+                        bridge.consumeSharedMedia(String(item.id));
+                    }
+                } catch (err) {
+                    console.warn('[DeX Display] Gagal impor file share:', err);
+                }
+            }
+
+            if (importedCount > 0) {
+                saveToDB('mediaFiles', manualMediaFiles);
+                renderMediaManagerUI();
+                showLiveSyncToast(`📥 ${importedCount} media Share ditambahkan ke slideshow`);
+            }
+        } finally {
+            shareDrainInFlight = false;
+        }
+    }
+
+    window.onAndroidSharedMediaQueued = () => {
+        drainAndroidSharedMedia();
+    };
+
     durationInput.addEventListener('change', () => saveToDB('duration', durationInput.value));
     muteCheckbox.addEventListener('change', () => saveToDB('mute', muteCheckbox.checked));
     if (enableEdcCheckbox) {
@@ -199,10 +493,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     // HISTORY API: MENCEGAH TOMBOL BACK KELUAR APLIKASI
     // ==========================================
-    window.addEventListener('popstate', (e) => {
-        // Jika sedang di mode slideshow, hentikan dan kembali ke setup, jangan keluar aplikasi
+    window.addEventListener('popstate', () => {
         if (!slideshowArea.classList.contains('hidden')) {
-            stopSlideshow(false); // False = jangan back history lagi, karena ini dari tombol back
+            stopSlideshow(false);
         }
     });
 
@@ -210,9 +503,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // LOGIKA SLIDESHOW UTAMA
     // ==========================================
     startBtn.addEventListener('click', async () => {
-        if (mediaFiles.length === 0) return;
+        const playlist = getCombinedPlaylist();
+        if (playlist.length === 0) return;
 
-        // Push state ke history buat cegah back button Android
         history.pushState({ isSlideshow: true }, "", "#slideshow");
 
         setupPanel.classList.add('hidden');
@@ -234,7 +527,6 @@ document.addEventListener('DOMContentLoaded', () => {
         requestWakeLock();
         setAndroidSwipeRefresh(false);
 
-        // Setup background Canva
         if (customBgFile) {
             const bgUrl = URL.createObjectURL(customBgFile);
             const isVideo = customBgFile.type.startsWith('video/');
@@ -245,18 +537,18 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isVideo) {
                 bgLeftImg.classList.add('hidden');
                 bgRightImg.classList.add('hidden');
-                
+
                 bgLeftVid.src = bgUrl;
                 bgRightVid.src = bgUrl;
                 bgLeftVid.classList.remove('hidden');
                 bgRightVid.classList.remove('hidden');
-                
+
                 bgLeftVid.play().catch(err => console.log("Bg left play block:", err));
                 bgRightVid.play().catch(err => console.log("Bg right play block:", err));
             } else {
                 bgLeftVid.classList.add('hidden');
                 bgRightVid.classList.add('hidden');
-                
+
                 bgLeftImg.src = bgUrl;
                 bgRightImg.src = bgUrl;
                 bgLeftImg.classList.remove('hidden');
@@ -268,7 +560,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentAudioIndex = 0;
         isPaused = false;
         pauseBtn.innerText = '⏸ Pause';
-        
+
         playMedia();
 
         if (audioFilesList.length > 0) {
@@ -282,15 +574,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     pauseBtn.addEventListener('click', () => {
+        const playlist = getCombinedPlaylist();
+        if (playlist.length === 0) return;
         isPaused = !isPaused;
-        
-        const file = mediaFiles[currentIndex];
-        const isVideo = file.type.startsWith('video/');
+
+        const safeIdx = ((currentIndex % playlist.length) + playlist.length) % playlist.length;
+        const item = playlist[safeIdx];
+        const isVideo = resolveItemMime(item).startsWith('video/');
 
         if (isPaused) {
             pauseBtn.innerText = '▶️ Play';
-            
-            // Pause Audio & BG Video
+
             if (audioFilesList.length > 0) bgAudio.pause();
             if (customBgFile && customBgFile.type.startsWith('video/')) {
                 bgLeftVid.pause();
@@ -304,8 +598,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } else {
             pauseBtn.innerText = '⏸ Pause';
-            
-            // Lanjut Audio & BG Video
+
             if (audioFilesList.length > 0) bgAudio.play();
             if (customBgFile && customBgFile.type.startsWith('video/')) {
                 bgLeftVid.play();
@@ -322,9 +615,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     closeBtn.addEventListener('click', () => {
-        stopSlideshow(true); // True = kembalikan history manual karena tombol tutup dipencet
+        stopSlideshow(true);
     });
-    
+
     prevBtn.addEventListener('click', prevMedia);
     nextBtn.addEventListener('click', nextMedia);
 
@@ -354,23 +647,44 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    function revokeActiveSlideUrl() {
+        if (activeMediaObjectUrl) {
+            try {
+                URL.revokeObjectURL(activeMediaObjectUrl);
+            } catch (_) {}
+            activeMediaObjectUrl = null;
+        }
+    }
+
     function playMedia() {
         if (timer) clearTimeout(timer);
-        
-        if (currentIndex >= mediaFiles.length) {
-            currentIndex = 0; 
-        } else if (currentIndex < 0) {
-            currentIndex = mediaFiles.length - 1;
+        const playlist = getCombinedPlaylist();
+        if (playlist.length === 0) {
+            stopSlideshow(true);
+            return;
         }
 
-        const file = mediaFiles[currentIndex];
-        const isVideo = file.type.startsWith('video/');
-        const fileURL = URL.createObjectURL(file);
+        if (currentIndex >= playlist.length) {
+            currentIndex = 0;
+        } else if (currentIndex < 0) {
+            currentIndex = playlist.length - 1;
+        }
+
+        const item = playlist[currentIndex];
+        const blob = resolveItemBlob(item);
+        if (!blob) {
+            nextMedia();
+            return;
+        }
+        const isVideo = resolveItemMime(item).startsWith('video/');
+        const fileURL = URL.createObjectURL(blob);
 
         if (isVideo) {
             imageDisplay.classList.add('hidden');
-            imageDisplay.src = ''; 
-            
+            imageDisplay.src = '';
+            revokeActiveSlideUrl();
+            activeMediaObjectUrl = fileURL;
+
             videoDisplay.classList.remove('hidden');
             videoDisplay.src = fileURL;
             videoDisplay.muted = muteCheckbox.checked;
@@ -385,12 +699,13 @@ document.addEventListener('DOMContentLoaded', () => {
             videoDisplay.onended = () => {
                 nextMedia();
             };
-
         } else {
             videoDisplay.classList.add('hidden');
             videoDisplay.pause();
             videoDisplay.src = '';
             videoDisplay.removeAttribute('src');
+            revokeActiveSlideUrl();
+            activeMediaObjectUrl = fileURL;
 
             imageDisplay.classList.remove('hidden');
             imageDisplay.src = fileURL;
@@ -404,20 +719,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function playBackgroundMusic() {
         if (audioFilesList.length === 0) return;
-        
+
         if (currentAudioIndex >= audioFilesList.length) {
             currentAudioIndex = 0;
         }
-        
+
         const file = audioFilesList[currentAudioIndex];
         bgAudio.src = URL.createObjectURL(file);
-        
+
         if (!isPaused) {
             bgAudio.play().catch(err => {
                 console.log("Audio autoplay diblokir browser:", err);
             });
         }
-        
+
         bgAudio.onended = () => {
             currentAudioIndex++;
             playBackgroundMusic();
@@ -425,6 +740,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function nextMedia() {
+        const playlist = getCombinedPlaylist();
+        if (playlist.length > 0 && prioritySlideQueue.length > 0) {
+            while (prioritySlideQueue.length > 0) {
+                const nextKey = prioritySlideQueue.shift();
+                const foundIdx = playlist.findIndex((it, i) => resolveItemKey(it, i) === nextKey);
+                if (foundIdx >= 0) {
+                    currentIndex = foundIdx;
+                    playMedia();
+                    return;
+                }
+            }
+        }
         currentIndex++;
         playMedia();
     }
@@ -439,26 +766,26 @@ document.addEventListener('DOMContentLoaded', () => {
         videoDisplay.pause();
         videoDisplay.src = '';
         imageDisplay.src = '';
-        
+        revokeActiveSlideUrl();
+
         bgAudio.pause();
         bgAudio.src = '';
 
-        // Bersihkan custom bg
         bgLeftVid.pause();
         bgRightVid.pause();
         bgLeftVid.src = '';
         bgRightVid.src = '';
         bgLeftVid.classList.add('hidden');
         bgRightVid.classList.add('hidden');
-        
+
         bgLeftImg.src = '';
         bgRightImg.src = '';
         bgLeftImg.classList.add('hidden');
         bgRightImg.classList.add('hidden');
-        
+
         bgLeftContainer.classList.add('hidden');
         bgRightContainer.classList.add('hidden');
-        
+
         isPaused = false;
         pauseBtn.innerText = '⏸ Pause';
 
@@ -479,7 +806,6 @@ document.addEventListener('DOMContentLoaded', () => {
         releaseWakeLock();
         setAndroidSwipeRefresh(true);
 
-        // Bersihkan history hash "#slideshow" kalau ditutup manual via tombol
         if (goBackInHistory && window.location.hash === "#slideshow") {
             history.back();
         }
@@ -533,6 +859,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (document.visibilityState === 'visible') {
             setAndroidKeepScreenOn(true);
             refreshPrinterStatusBadge();
+            drainAndroidSharedMedia();
+            syncBotDisplayMedia(false);
             if (!slideshowArea.classList.contains('hidden')) {
                 requestWakeLock();
                 setAndroidSwipeRefresh(false);
@@ -572,8 +900,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     const SUPABASE_URL = "https://ismjupxoiywttkrekmfg.supabase.co";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzbWp1cHhvaXl3dHRrcmVrbWZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyNzc4MDEsImV4cCI6MjA5NDg1MzgwMX0.WVwqEdkPQ_x9NWR8QXTm85mIAvN8d9V2FaMJ2NiAMC0";
+    const CLEVER_MEDIA_PROXY_BASE = "https://myxrvipyodadnldtomzs.supabase.co/functions/v1/clever-responder";
     const DEFAULT_STORE_NAME = "Rocky Hijab";
     const STAFF_DAILY_NOTE_DOC_ID = "__staff_daily_home_note";
+    const SAMDEX_SYNC_DOC_ID = "__samdex_display_sync";
+    const SAMDEX_SLIDE_PREFIX = "__samdex_slide_";
     const ADMIN_DAILY_TARGET_DEFAULT = 2500000;
     const ADMIN_STATUS_DURATION_MS = 30000;
     const ADMIN_STATUS_SOUND_MS = 10000;
@@ -615,7 +946,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let targetPollCycle = 0;
     let qrisSfxAudioElement = null;
     let wasPausedBeforePopup = false;
-    let realtimeChannelsReady = { broadcast: false, qrisDb: false, txDb: false, ppobDb: false, adminStatusDb: false, targetDb: false };
+    let botSyncInFlight = false;
+    let botSyncPendingAgain = false;
+    let lastBotSyncRev = null;
+    let realtimeChannelsReady = { broadcast: false, qrisDb: false, txDb: false, ppobDb: false, adminStatusDb: false, targetDb: false, samdexMediaDb: false };
 
     const realtimeStatusBadge = document.getElementById('realtimeStatusBadge');
     const printerStatusBadge = document.getElementById('printerStatusBadge');
@@ -1550,7 +1884,8 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
             await Promise.all([
                 syncAdminStoreSettings(),
                 seedBaselinePayments(),
-                refreshDailyTargetProgress(true)
+                refreshDailyTargetProgress(true),
+                syncBotDisplayMedia(true)
             ]);
 
             // 1. DENGARKAN BROADCAST REALTIME (LATENCY < 100ms)
@@ -1684,11 +2019,190 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
                     realtimeChannelsReady.targetDb = (status === 'SUBSCRIBED');
                 });
 
+            // 7B. DENGARKAN UPDATE SLIDESHOW DARI BOT TELEGRAM (REALTIME < 1 DETIK)
+            supabaseClient
+                .channel('rocky_samdex_media_watch')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'closings', filter: `id=eq.${SAMDEX_SYNC_DOC_ID}` },
+                    (payload) => {
+                        console.log('[DeX Display] Sinyal sync slide Bot Telegram:', payload?.new?.data);
+                        syncBotDisplayMedia(true);
+                    }
+                )
+                .subscribe((status) => {
+                    realtimeChannelsReady.samdexMediaDb = (status === 'SUBSCRIBED');
+                });
+
             // 8. POLLING CADANGAN SETIAP 4 DETIK (ANTI-GAGAL)
             startQrisPollingFallback();
         } catch (err) {
             console.error('[DeX Display] Gagal inisialisasi Supabase realtime:', err);
             setRealtimeBadge('status-error', '🔴 Gagal konek ke Supabase');
+            setBotSyncStatus(`📴 Mode Offline (${botMediaItems.length} media Bot siap offline)`, true);
+        }
+    }
+
+    async function syncBotDisplayMedia(forceFetch = false) {
+        if (!supabaseClient) return;
+        if (botSyncInFlight) {
+            botSyncPendingAgain = true;
+            return;
+        }
+        botSyncInFlight = true;
+        try {
+            await loadSavedPromise;
+            const [syncRes, slidesRes] = await Promise.all([
+                supabaseClient
+                    .from('closings')
+                    .select('id,data')
+                    .eq('id', SAMDEX_SYNC_DOC_ID)
+                    .maybeSingle(),
+                supabaseClient
+                    .from('closings')
+                    .select('id,data')
+                    .like('id', `${SAMDEX_SLIDE_PREFIX}%`)
+                    .order('id', { ascending: true })
+                    .limit(200)
+            ]);
+
+            if (slidesRes.error) {
+                setBotSyncStatus(`📴 Bot Telegram: Offline (${botMediaItems.length} media tersimpan)`, true);
+                return;
+            }
+
+            const remoteRev = syncRes?.data?.data ? Number(syncRes.data.data.rev || 0) : 0;
+            const rows = Array.isArray(slidesRes.data) ? slidesRes.data : [];
+            const activeRemote = rows
+                .filter((r) => r?.data && r.data.deleted !== true && r.data.tgFileId)
+                .map((r) => ({
+                    botId: String(r.data.itemId || String(r.id).slice(SAMDEX_SLIDE_PREFIX.length)),
+                    kind: String(r.data.kind || 'image'),
+                    mimeType: String(r.data.mimeType || (r.data.kind === 'video' ? 'video/mp4' : 'image/jpeg')),
+                    fileName: String(r.data.fileName || ''),
+                    caption: String(r.data.caption || ''),
+                    sizeBytes: Number(r.data.sizeBytes || 0),
+                    createdAtMs: Number(r.data.createdAtMs || 0)
+                }))
+                .sort((a, b) => a.createdAtMs - b.createdAtMs);
+
+            const activeSet = new Set(activeRemote.map((x) => x.botId));
+            let changed = false;
+
+            // Bersihkan dismissedBotIds yang memang sudah dihapus di Bot
+            let dismissedChanged = false;
+            for (const dId of Array.from(dismissedBotIds)) {
+                if (!activeSet.has(dId)) {
+                    dismissedBotIds.delete(dId);
+                    dismissedChanged = true;
+                }
+            }
+            if (dismissedChanged) {
+                saveToDB('dismissedBotIds', Array.from(dismissedBotIds));
+            }
+
+            // Hapus slide Bot lokal yang sudah dihapus dari Bot Telegram (tanpa sentuh file Manual)
+            const beforeLen = botMediaItems.length;
+            const existingMap = new Map();
+            const keptBotItems = [];
+            for (const item of botMediaItems) {
+                if (item && item.botId && activeSet.has(item.botId) && !dismissedBotIds.has(item.botId)) {
+                    existingMap.set(item.botId, item);
+                    keptBotItems.push(item);
+                }
+            }
+            if (keptBotItems.length !== beforeLen) {
+                botMediaItems = keptBotItems;
+                changed = true;
+            }
+
+            // Unduh item baru dari Bot sekali saja lalu simpan ke IndexedDB HP Samsung
+            const missingRemote = activeRemote.filter((x) => !existingMap.has(x.botId) && !dismissedBotIds.has(x.botId));
+            let newlyAdded = 0;
+            let hadDownloadError = false;
+
+            for (let i = 0; i < missingRemote.length; i++) {
+                const meta = missingRemote[i];
+                setBotSyncStatus(`⏳ Mengunduh media baru dari Bot Telegram (${i + 1}/${missingRemote.length})...`, false);
+                try {
+                    const mediaUrl = `${CLEVER_MEDIA_PROXY_BASE}?action=samdex_media&id=${encodeURIComponent(meta.botId)}`;
+                    const res = await fetch(mediaUrl, { cache: 'no-store' });
+                    if (!res.ok) {
+                        hadDownloadError = true;
+                        continue;
+                    }
+                    const blob = await res.blob();
+                    if (!blob || blob.size <= 0) {
+                        hadDownloadError = true;
+                        continue;
+                    }
+                    const entry = {
+                        botId: meta.botId,
+                        source: 'bot',
+                        kind: meta.kind,
+                        name: meta.caption || meta.fileName || `${meta.kind}_${meta.botId}`,
+                        caption: meta.caption || '',
+                        type: (blob.type && blob.type !== 'application/octet-stream') ? blob.type : meta.mimeType,
+                        size: blob.size,
+                        blob,
+                        createdAtMs: meta.createdAtMs || Date.now()
+                    };
+                    existingMap.set(meta.botId, entry);
+                    newlyAdded++;
+                    changed = true;
+
+                    // Simpan bertahap per item agar langsung aman offline
+                    const orderedNow = activeRemote
+                        .map((m) => existingMap.get(m.botId))
+                        .filter(Boolean);
+                    botMediaItems = orderedNow;
+                    saveToDB('botMediaItems', botMediaItems);
+                    renderMediaManagerUI();
+
+                    if (!slideshowArea.classList.contains('hidden')) {
+                        prioritySlideQueue.push(resolveItemKey(entry));
+                    }
+                } catch (dlErr) {
+                    hadDownloadError = true;
+                    console.warn('[DeX Display] Gagal unduh media Bot:', meta.botId, dlErr);
+                }
+            }
+
+            // Rapikan urutan agar persis sesuai urutan di Bot
+            const finalOrdered = activeRemote
+                .map((m) => existingMap.get(m.botId))
+                .filter(Boolean);
+            if (finalOrdered.length !== botMediaItems.length) {
+                botMediaItems = finalOrdered;
+                changed = true;
+            }
+
+            if (changed) {
+                saveToDB('botMediaItems', botMediaItems);
+                renderMediaManagerUI();
+            }
+
+            if (newlyAdded > 0) {
+                showLiveSyncToast(`🤖 ${newlyAdded} media baru dari Bot masuk slideshow!`);
+            }
+
+            if (!hadDownloadError) {
+                lastBotSyncRev = remoteRev;
+            }
+
+            setBotSyncStatus(
+                `🤖 Bot Telegram: ${botMediaItems.length} media aktif (Auto-sync · Aman offline)`,
+                false
+            );
+        } catch (err) {
+            console.warn('[DeX Display] Sync media Bot gagal:', err);
+            setBotSyncStatus(`📴 Bot Telegram: Mode Offline (${botMediaItems.length} media tersimpan)`, true);
+        } finally {
+            botSyncInFlight = false;
+            if (botSyncPendingAgain) {
+                botSyncPendingAgain = false;
+                setTimeout(() => syncBotDisplayMedia(false), 300);
+            }
         }
     }
 
@@ -1696,7 +2210,7 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         setInterval(async () => {
             if (!supabaseClient) return;
             try {
-                const [qrisRes, txRes, ppobRes, noteRes] = await Promise.all([
+                const [qrisRes, txRes, ppobRes, noteRes, syncRes] = await Promise.all([
                     supabaseClient
                         .from('qris_payments')
                         .select('*')
@@ -1716,6 +2230,11 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
                         .from('closings')
                         .select('id,data')
                         .eq('id', STAFF_DAILY_NOTE_DOC_ID)
+                        .maybeSingle(),
+                    supabaseClient
+                        .from('closings')
+                        .select('id,data')
+                        .eq('id', SAMDEX_SYNC_DOC_ID)
                         .maybeSingle()
                 ]);
 
@@ -1739,6 +2258,13 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
 
                 if (!noteRes.error && noteRes.data && noteRes.data.data) {
                     handleAdminStatusRecord(noteRes.data.data);
+                }
+
+                if (!syncRes.error && syncRes.data && syncRes.data.data) {
+                    const remoteRev = Number(syncRes.data.data.rev || 0);
+                    if (lastBotSyncRev === null || remoteRev !== lastBotSyncRev) {
+                        syncBotDisplayMedia(false);
+                    }
                 }
 
                 targetPollCycle = (targetPollCycle + 1) % 60;
@@ -2043,10 +2569,14 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         }
 
         if (!wasPausedBeforePopup && !slideshowArea.classList.contains('hidden')) {
-            const file = mediaFiles[currentIndex];
-            if (file && !file.type.startsWith('video/')) {
-                const durationSecs = parseInt(durationInput.value) || 5;
-                timer = setTimeout(nextMedia, durationSecs * 1000);
+            const playlist = getCombinedPlaylist();
+            if (playlist.length > 0) {
+                const safeIdx = ((currentIndex % playlist.length) + playlist.length) % playlist.length;
+                const item = playlist[safeIdx];
+                if (item && !resolveItemMime(item).startsWith('video/')) {
+                    const durationSecs = parseInt(durationInput.value) || 5;
+                    timer = setTimeout(nextMedia, durationSecs * 1000);
+                }
             }
         }
     }
