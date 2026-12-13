@@ -17,6 +17,7 @@
         <div id="printerStatusBadge" class="realtime-status-bar status-connecting">
             🖨️ Mengecek status printer Bluetooth...
         </div>
+        <button id="startBtn" disabled>Mulai Slideshow</button>
         
         <div class="input-group">
             <label>1. Foto &amp; Video Produk (Manual + Auto Bot Telegram):</label>
@@ -57,14 +58,12 @@
         </div>
 
         <div class="input-group remote-host-card">
-            <label>5. Remote Layar HP Samsung (Untuk AdminLite &amp; Staff):</label>
-            <div id="remoteHostStatus" class="remote-host-status">⚪ Remote Layar: Nonaktif</div>
-            <div id="remoteAccessStatus" class="remote-host-status is-warn">🟠 Izin Sentuh (Accessibility): Belum Aktif</div>
-            <div class="media-btn-row">
-                <button type="button" id="toggleRemoteScreenBtn" class="media-action-btn remote-start-btn">🖥️ Aktifkan Remote Layar</button>
-                <button type="button" id="openAccessibilityBtn" class="media-action-btn replace-btn">♿ Izin Sentuh</button>
+            <label>5. Mouse &amp; Keyboard HP Samsung (Untuk AdminLite &amp; Staff):</label>
+            <div id="remoteHostStatus" class="remote-host-status">⚪ Mouse &amp; Keyboard: Nonaktif</div>
+            <div id="remoteAccessStatus" class="remote-host-status is-warn">⚪ Izin Sentuh (Accessibility): Opsional</div>
+            <div class="media-btn-row" style="margin-bottom: 0;">
+                <button type="button" id="openDevDebugBtn" class="media-action-btn replace-btn">⚡ Debug Nirkabel</button>
             </div>
-            <small>Aktifkan agar <b>AdminLite</b> &amp; <b>Staff yang diizinkan</b> bisa melihat serta mengklik/mengetik layar Samsung lewat <b>Wi-Fi Lokal</b> maupun <b>Jarak Jauh</b> tanpa STB &amp; tanpa mouse.</small>
         </div>
 
         <div class="input-group checkbox-group">
@@ -82,7 +81,15 @@
             <label for="autoPrintReceipt">Cetak Struk Otomatis (QRIS, EDC, PPOB &amp; ZidStore)</label>
         </div>
 
-        <button id="startBtn" disabled>Mulai Slideshow</button>
+        <div class="ramadhan-scanner-box">
+            <label for="ramadhanScannerInput">🌙 Scan Setoran Mode Ramadhan (Scanner USB):</label>
+            <div class="ramadhan-scan-input-row">
+                <input type="text" id="ramadhanScannerInput" placeholder="Arahkan scanner USB ke QR Staff (RMD1:...)" autocomplete="off">
+                <button type="button" id="ramadhanScannerBtn" class="media-action-btn add-btn">Proses QR</button>
+            </div>
+            <small id="ramadhanScannerStatus" class="bot-sync-status">🟢 Siap terima scan USB kapan saja (termasuk saat Slideshow jalan)</small>
+        </div>
+
         <button id="resetBtn">🗑️ Hapus Data Tersimpan</button>
         <div class="test-btn-row">
             <button id="testQrisDexBtn" type="button" class="test-qris-btn">🔔 Tes QRIS</button>
@@ -93,22 +100,6 @@
             <button id="testPrintBtn" type="button" class="test-print-sample-btn">🧾 Tes Cetak Struk</button>
         </div>
         <button id="testAdminStatusBtn" type="button" class="test-status-btn">📢 Tes Pesan Dari Markas (30 dtk)</button>
-        
-        <div class="instructions">
-            <h3>Cara Kerja:</h3>
-            <ul>
-                <li>File Manual &amp; kiriman Bot Telegram otomatis tersimpan offline di memori HP Samsung (`IndexedDB`).</li>
-                <li><b>Otomatis Terima dari Bot Telegram:</b> Foto atau video (≤ 20 MB) yang dikirim ke Bot Telegram Rocky Hijab langsung masuk &amp; diputar di slideshow; hapus dari Bot (`/slides`) otomatis bersih di TV tanpa menghapus file Manual.</li>
-                <li><b>Tambah Manual Tanpa Ulang:</b> Gunakan tombol <b>➕ Tambah Foto / Video</b> atau menu <b>Bagikan (Share) → Samdex Display</b> di HP Samsung.</li>
-                <li>Layar akan dipaksa menyala terus (Wake Lock aktif).</li>
-                <li>Untuk keluar, tekan tombol <b>ESC</b> atau tap layar dan klik <b>"Tutup"</b>.</li>
-                <li><b>Realtime QRIS &amp; EDC:</b> Saat kasir staf selesai transaksi QRIS, EDC/Transfer, maupun PPOB/ZidStore, notifikasi langsung muncul di layar ini!</li>
-                <li><b>Pesan Dari Markas:</b> Saat Admin menekan tombol Update Status, pengumuman muncul otomatis selama 30 detik (sound 10 detik) lalu hilang sendiri.</li>
-                <li><b>Target Omzet Harian:</b> Bar &amp; persentase target tampil rapi di tepi atas tanpa menutupi slideshow.</li>
-                <li><b>Cetak Struk Otomatis:</b> Jika printer Bluetooth (RPP02N-FF57 / printer kasir) terpasang &amp; aktif, struk otomatis tercetak saat transaksi QRIS, EDC, atau PPOB/ZidStore berhasil (format mengikuti Admin Online &amp; Staff).</li>
-                <li><b>Sinkron Admin:</b> Nama toko &amp; teks struk otomatis mengikuti pengaturan Admin Online.</li>
-            </ul>
-        </div>
     </div>
 
     <!-- Area Slideshow (Sistem Flexbox) -->
@@ -217,6 +208,9 @@
             </div>
         </div>
     </div>
+
+    <!-- Banner Notifikasi Error / Proses Scan USB Mode Ramadhan -->
+    <div id="ramadhanScanBanner" class="ramadhan-scan-banner hidden"></div>
 
     <!-- Audio Sound Effect Notifikasi QRIS & Pesan Dari Markas -->
     <audio id="qrisSfxAudio" src="qris_success.mp3" preload="auto"></audio>

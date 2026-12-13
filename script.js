@@ -114,12 +114,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     }
 
+    function sortBotItemsNewestFirst(items) {
+        return [...items].sort((a, b) => {
+            const timeDiff = Number(b?.createdAtMs || 0) - Number(a?.createdAtMs || 0);
+            if (timeDiff !== 0) return timeDiff;
+            return String(b?.botId || '').localeCompare(String(a?.botId || ''));
+        });
+    }
+
     function getCombinedPlaylist() {
         const list = [];
-        for (const item of manualMediaFiles) {
+        for (const item of botMediaItems) {
             if (resolveItemBlob(item)) list.push(item);
         }
-        for (const item of botMediaItems) {
+        for (const item of manualMediaFiles) {
             if (resolveItemBlob(item)) list.push(item);
         }
         return list;
@@ -221,11 +229,11 @@ document.addEventListener('DOMContentLoaded', () => {
             mediaQueueList.appendChild(row);
         };
 
-        manualMediaFiles.forEach((item, idx) => {
-            if (resolveItemBlob(item)) renderEntry(item, idx, false);
-        });
         botMediaItems.forEach((item, idx) => {
             if (resolveItemBlob(item)) renderEntry(item, idx, true);
+        });
+        manualMediaFiles.forEach((item, idx) => {
+            if (resolveItemBlob(item)) renderEntry(item, idx, false);
         });
     }
 
@@ -320,7 +328,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 manualMediaFiles = savedMedia.filter((x) => Boolean(resolveItemBlob(x)));
             }
             if (Array.isArray(savedBotMedia) && savedBotMedia.length > 0) {
-                botMediaItems = savedBotMedia.filter((x) => Boolean(resolveItemBlob(x)));
+                botMediaItems = sortBotItemsNewestFirst(
+                    savedBotMedia.filter((x) => Boolean(resolveItemBlob(x)))
+                );
             }
             if (Array.isArray(savedDismissed)) {
                 dismissedBotIds = new Set(savedDismissed.map(String));
@@ -508,6 +518,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         history.pushState({ isSlideshow: true }, "", "#slideshow");
 
+        try {
+            if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') {
+                document.activeElement.blur();
+            }
+        } catch (_) {}
+
         setupPanel.classList.add('hidden');
         slideshowArea.classList.remove('hidden');
         slideshowArea.classList.remove('show-ui');
@@ -621,8 +637,123 @@ document.addEventListener('DOMContentLoaded', () => {
     prevBtn.addEventListener('click', prevMedia);
     nextBtn.addEventListener('click', nextMedia);
 
-    document.addEventListener('keydown', (e) => {
-        if (!slideshowArea.classList.contains('hidden')) {
+    let ramadhanUsbScanBuffer = '';
+    let ramadhanUsbLastKeyMs = 0;
+    let ramadhanUsbFlushTimer = null;
+
+    function clearRamadhanUsbFlushTimer() {
+        if (ramadhanUsbFlushTimer) {
+            clearTimeout(ramadhanUsbFlushTimer);
+            ramadhanUsbFlushTimer = null;
+        }
+    }
+
+    function extractRamadhanHidChar(e) {
+        if (!e || e.ctrlKey || e.metaKey || e.altKey) return '';
+        const key = String(e.key || '');
+        const code = String(e.code || '');
+        const kc = Number(e.keyCode || e.which || 0);
+
+        if (key === 'Enter' || key === 'Tab' || code === 'Enter' || code === 'NumpadEnter' || code === 'Tab' || kc === 13 || kc === 9) {
+            return '__ENTER__';
+        }
+        if (key.length === 1) {
+            return key;
+        }
+        if (/^Key[A-Z]$/.test(code)) {
+            const ch = code.slice(3);
+            return e.shiftKey ? ch : ch.toLowerCase();
+        }
+        if (/^Digit[0-9]$/.test(code)) {
+            return e.shiftKey ? '' : code.slice(5);
+        }
+        if (/^Numpad[0-9]$/.test(code)) {
+            return code.slice(6);
+        }
+        if (code === 'Semicolon' || kc === 186 || kc === 59) {
+            return e.shiftKey ? ':' : ';';
+        }
+        if (code === 'Minus' || code === 'NumpadSubtract' || kc === 189 || kc === 109) {
+            return e.shiftKey ? '_' : '-';
+        }
+        if (kc >= 65 && kc <= 90) {
+            const ch = String.fromCharCode(kc);
+            return e.shiftKey ? ch : ch.toLowerCase();
+        }
+        if (kc >= 48 && kc <= 57 && !e.shiftKey) {
+            return String.fromCharCode(kc);
+        }
+        if (kc >= 96 && kc <= 105) {
+            return String(kc - 96);
+        }
+        return '';
+    }
+
+    function tryFlushRamadhanUsbBuffer(candidateRaw) {
+        clearRamadhanUsbFlushTimer();
+        const candidate = String(candidateRaw || '').trim();
+        const qrCode = normalizeScannedRamadhanQr(candidate);
+        if (qrCode) {
+            ramadhanUsbScanBuffer = '';
+            handleScannedRamadhanQr(qrCode);
+            return true;
+        }
+        return false;
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const activeTag = document.activeElement && document.activeElement.tagName
+            ? document.activeElement.tagName.toUpperCase()
+            : '';
+        const isRamadhanInput = document.activeElement && document.activeElement.id === 'ramadhanScannerInput';
+        const isSlideshowOpen = slideshowArea && !slideshowArea.classList.contains('hidden');
+        const inOtherInput = !isSlideshowOpen && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') && !isRamadhanInput;
+
+        if (!inOtherInput) {
+            const hidChar = extractRamadhanHidChar(e);
+            const nowMs = Date.now();
+            if (nowMs - ramadhanUsbLastKeyMs > 1200) {
+                ramadhanUsbScanBuffer = '';
+                clearRamadhanUsbFlushTimer();
+            }
+            if (hidChar === '__ENTER__' && !isRamadhanInput) {
+                const candidate = String(ramadhanUsbScanBuffer || '').trim();
+                ramadhanUsbScanBuffer = '';
+                clearRamadhanUsbFlushTimer();
+                if (/rmd1[:;]/i.test(candidate)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleScannedRamadhanQr(candidate);
+                    return;
+                }
+            } else if (hidChar && hidChar.length === 1 && !isRamadhanInput) {
+                if (/[a-zA-Z0-9:;_-]/.test(hidChar)) {
+                    ramadhanUsbScanBuffer += hidChar;
+                    ramadhanUsbLastKeyMs = nowMs;
+                    if (ramadhanUsbScanBuffer.length > 160) {
+                        ramadhanUsbScanBuffer = ramadhanUsbScanBuffer.slice(-160);
+                    }
+                    const rmdPos = ramadhanUsbScanBuffer.search(/rmd1[:;]/i);
+                    if (rmdPos > 0) {
+                        ramadhanUsbScanBuffer = ramadhanUsbScanBuffer.slice(rmdPos);
+                    }
+                    clearRamadhanUsbFlushTimer();
+                    if (/^rmd1[:;][a-zA-Z0-9_-]{6,64}[:;][a-fA-F0-9]{16,64}$/i.test(ramadhanUsbScanBuffer)) {
+                        const snapshot = ramadhanUsbScanBuffer;
+                        ramadhanUsbFlushTimer = setTimeout(() => {
+                            if (ramadhanUsbScanBuffer === snapshot) {
+                                tryFlushRamadhanUsbBuffer(snapshot);
+                            }
+                        }, 420);
+                    }
+                } else if (hidChar !== ' ') {
+                    ramadhanUsbScanBuffer = '';
+                    clearRamadhanUsbFlushTimer();
+                }
+            }
+        }
+
+        if (isSlideshowOpen) {
             if (e.key === 'ArrowRight') {
                 nextMedia();
             } else if (e.key === 'ArrowLeft') {
@@ -639,7 +770,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 stopSlideshow(true);
             }
         }
-    });
+    }, true);
 
     document.addEventListener('fullscreenchange', () => {
         if (!document.fullscreenElement && !slideshowArea.classList.contains('hidden')) {
@@ -901,6 +1032,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const SUPABASE_URL = "https://ismjupxoiywttkrekmfg.supabase.co";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzbWp1cHhvaXl3dHRrcmVrbWZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyNzc4MDEsImV4cCI6MjA5NDg1MzgwMX0.WVwqEdkPQ_x9NWR8QXTm85mIAvN8d9V2FaMJ2NiAMC0";
     const CLEVER_MEDIA_PROXY_BASE = "https://myxrvipyodadnldtomzs.supabase.co/functions/v1/clever-responder";
+    const ROCKY_EDGE_FUNCTION_BASE = "https://ulxirpihvpgcgmkontnp.supabase.co/functions/v1/rocky-notif";
     const DEFAULT_STORE_NAME = "Rocky Hijab";
     const STAFF_DAILY_NOTE_DOC_ID = "__staff_daily_home_note";
     const SAMDEX_SYNC_DOC_ID = "__samdex_display_sync";
@@ -1338,6 +1470,9 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
 
     function classifyNonCashTx(tx) {
         if (!tx || tx.deleted === true || tx.isDummy === true || tx.trialMode === true || tx.excludeFromReports === true) {
+            return null;
+        }
+        if (tx.ramadhanMode === true || tx.ramadhanDepositId || String(tx.source || '').trim() === 'ramadhan_deposit_dex_qr') {
             return null;
         }
         const payStatus = String(tx.paymentStatus || '').trim().toLowerCase();
@@ -1825,6 +1960,9 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         if (!tx || tx.deleted === true || tx.isDummy === true || tx.trialMode === true || tx.excludeFromReports === true) {
             return;
         }
+        if (tx.ramadhanMode === true || tx.ramadhanDepositId || String(tx.source || '').trim() === 'ramadhan_deposit_dex_qr') {
+            return;
+        }
 
         const oldTx = oldRawRow ? normalizeTxRow(oldRawRow) : null;
         const oldPayStatus = String(oldTx?.paymentStatus || '').trim().toLowerCase();
@@ -2062,7 +2200,7 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
                     .from('closings')
                     .select('id,data')
                     .like('id', `${SAMDEX_SLIDE_PREFIX}%`)
-                    .order('id', { ascending: true })
+                    .order('id', { ascending: false })
                     .limit(200)
             ]);
 
@@ -2073,18 +2211,19 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
 
             const remoteRev = syncRes?.data?.data ? Number(syncRes.data.data.rev || 0) : 0;
             const rows = Array.isArray(slidesRes.data) ? slidesRes.data : [];
-            const activeRemote = rows
-                .filter((r) => r?.data && r.data.deleted !== true && r.data.tgFileId)
-                .map((r) => ({
-                    botId: String(r.data.itemId || String(r.id).slice(SAMDEX_SLIDE_PREFIX.length)),
-                    kind: String(r.data.kind || 'image'),
-                    mimeType: String(r.data.mimeType || (r.data.kind === 'video' ? 'video/mp4' : 'image/jpeg')),
-                    fileName: String(r.data.fileName || ''),
-                    caption: String(r.data.caption || ''),
-                    sizeBytes: Number(r.data.sizeBytes || 0),
-                    createdAtMs: Number(r.data.createdAtMs || 0)
-                }))
-                .sort((a, b) => a.createdAtMs - b.createdAtMs);
+            const activeRemote = sortBotItemsNewestFirst(
+                rows
+                    .filter((r) => r?.data && r.data.deleted !== true && r.data.tgFileId)
+                    .map((r) => ({
+                        botId: String(r.data.itemId || String(r.id).slice(SAMDEX_SLIDE_PREFIX.length)),
+                        kind: String(r.data.kind || 'image'),
+                        mimeType: String(r.data.mimeType || (r.data.kind === 'video' ? 'video/mp4' : 'image/jpeg')),
+                        fileName: String(r.data.fileName || ''),
+                        caption: String(r.data.caption || ''),
+                        sizeBytes: Number(r.data.sizeBytes || 0),
+                        createdAtMs: Number(r.data.createdAtMs || 0)
+                    }))
+            );
 
             const activeSet = new Set(activeRemote.map((x) => x.botId));
             let changed = false;
@@ -2168,11 +2307,13 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
                 }
             }
 
-            // Rapikan urutan agar persis sesuai urutan di Bot
+            // Rapikan urutan agar foto terbaru dari Bot selalu di posisi slide paling awal
             const finalOrdered = activeRemote
                 .map((m) => existingMap.get(m.botId))
                 .filter(Boolean);
-            if (finalOrdered.length !== botMediaItems.length) {
+            const prevBotOrder = botMediaItems.map((x) => String(x?.botId || '')).join('|');
+            const nextBotOrder = finalOrdered.map((x) => String(x?.botId || '')).join('|');
+            if (prevBotOrder !== nextBotOrder) {
                 botMediaItems = finalOrdered;
                 changed = true;
             }
@@ -2462,20 +2603,27 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
 
         if (!overlay) return;
 
-        const isEdc = String(data.methodType || '').toLowerCase() === 'edc';
+        const mType = String(data.methodType || '').toLowerCase();
+        const isRamadhan = mType === 'ramadhan';
+        const isEdc = mType === 'edc';
         overlay.classList.toggle('is-edc', isEdc);
+        overlay.classList.toggle('is-ramadhan', isRamadhan);
 
         if (tagEl) {
-            tagEl.textContent = isEdc ? 'PEMBAYARAN EDC / TRANSFER BERHASIL' : 'PEMBAYARAN QRIS BERHASIL';
+            tagEl.textContent = isRamadhan
+                ? 'SETORAN MODE RAMADHAN BERHASIL'
+                : (isEdc ? 'PEMBAYARAN EDC / TRANSFER BERHASIL' : 'PEMBAYARAN QRIS BERHASIL');
         }
         if (statusEl) {
-            statusEl.textContent = isEdc ? 'LUNAS (EDC)' : 'Payment successful';
+            statusEl.textContent = isRamadhan
+                ? 'SAH · DITERIMA DEX'
+                : (isEdc ? 'LUNAS (EDC)' : 'Payment successful');
         }
         if (methodEl) {
-            methodEl.textContent = data.methodLabel || (isEdc ? 'Transfer via EDC' : 'QRIS Barcode');
+            methodEl.textContent = data.methodLabel || (isRamadhan ? 'Setoran Ramadhan' : (isEdc ? 'Transfer via EDC' : 'QRIS Barcode'));
         }
         if (orderLabelEl) {
-            orderLabelEl.textContent = isEdc ? 'ID Transaksi' : 'Order ID';
+            orderLabelEl.textContent = isRamadhan ? 'ID Setoran' : (isEdc ? 'ID Transaksi' : 'Order ID');
         }
 
         // Simpan status pause slideshow sebelum popup
@@ -2509,10 +2657,14 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
 
         // 2. Ucapkan Suara Google: "Pembayaran diterima, [terbilang] rupiah"
         const spokenText = amountNum > 0
-            ? (isEdc
-                ? `Pembayaran transfer EDC diterima, ${terbilangRupiah(amountNum)} rupiah`
-                : `Pembayaran diterima, ${terbilangRupiah(amountNum)} rupiah`)
-            : (isEdc ? 'Pembayaran transfer EDC berhasil diterima' : 'Pembayaran QRIS berhasil diterima');
+            ? (isRamadhan
+                ? `Setoran Ramadhan dari ${data.cashierName || 'Kasir'}, ${terbilangRupiah(amountNum)} rupiah`
+                : (isEdc
+                    ? `Pembayaran transfer EDC diterima, ${terbilangRupiah(amountNum)} rupiah`
+                    : `Pembayaran diterima, ${terbilangRupiah(amountNum)} rupiah`))
+            : (isRamadhan
+                ? 'Setoran Ramadhan berhasil diterima'
+                : (isEdc ? 'Pembayaran transfer EDC berhasil diterima' : 'Pembayaran QRIS berhasil diterima'));
 
         if (qrisVoiceTimer) clearTimeout(qrisVoiceTimer);
         qrisVoiceTimer = setTimeout(() => {
@@ -2809,67 +2961,58 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
     }
 
     // ==========================================
-    // REMOTE LAYAR HOST STATUS (WI-FI LOKAL + RELAY)
+    // MOUSE & KEYBOARD RECEIVER STATUS (WI-FI LOKAL + BLUETOOTH)
     // ==========================================
     const remoteHostStatusEl = document.getElementById('remoteHostStatus');
     const remoteAccessStatusEl = document.getElementById('remoteAccessStatus');
-    const toggleRemoteScreenBtn = document.getElementById('toggleRemoteScreenBtn');
-    const openAccessibilityBtn = document.getElementById('openAccessibilityBtn');
+    const openDevDebugBtn = document.getElementById('openDevDebugBtn');
 
     function refreshRemoteHostCard() {
         const bridge = getAndroidBridge();
         if (!bridge || typeof bridge.getScreenRemoteStatusJson !== 'function') {
-            if (remoteHostStatusEl) remoteHostStatusEl.textContent = '⚪ Remote Layar hanya tersedia di aplikasi Android';
-            if (toggleRemoteScreenBtn) toggleRemoteScreenBtn.disabled = true;
-            if (openAccessibilityBtn) openAccessibilityBtn.disabled = true;
+            if (remoteHostStatusEl) remoteHostStatusEl.textContent = '⚪ Mouse & Keyboard Remote hanya tersedia di aplikasi Android';
+            if (remoteAccessStatusEl) remoteAccessStatusEl.classList.add('hidden');
             return;
         }
         try {
             const st = JSON.parse(bridge.getScreenRemoteStatusJson() || '{}');
             const isRun = Boolean(st.running);
             const accOn = Boolean(st.accessibilityOn);
-            const ipStr = st.localIp ? `http://${st.localIp}:${st.port || 8899}` : 'Menunggu Wi-Fi';
+            const adbWifiOn = Boolean(st.adbWifiOn);
+            const canAutoDebug = Boolean(st.canAutoDebug);
+            const wifiText = st.localIp ? `Wi-Fi ${st.localIp}:${st.port || 8899}` : 'Wi-Fi belum tersambung';
+            const btText = st.btReady
+                ? `Bluetooth: ${st.btName || 'Aktif'}`
+                : 'Bluetooth nonaktif';
 
             if (remoteHostStatusEl) {
                 remoteHostStatusEl.className = `remote-host-status ${isRun ? 'is-ok' : ''}`;
                 remoteHostStatusEl.textContent = isRun
-                    ? `🟢 Remote Layar Aktif (${ipStr} + Cloud Relay)`
-                    : `⚪ Remote Layar: Nonaktif (${ipStr})`;
+                    ? `🟢 Mouse & Keyboard Aktif (${wifiText} | ${btText})`
+                    : `⚪ Mouse & Keyboard Nonaktif (${wifiText} | ${btText})`;
             }
             if (remoteAccessStatusEl) {
-                remoteAccessStatusEl.className = `remote-host-status ${accOn ? 'is-ok' : 'is-warn'}`;
-                remoteAccessStatusEl.textContent = accOn
-                    ? '🟢 Izin Sentuh (Accessibility): Siap Diklik dari Jauh'
-                    : '🟠 Izin Sentuh (Accessibility): Belum Aktif (Lihat saja)';
-            }
-            if (toggleRemoteScreenBtn) {
-                toggleRemoteScreenBtn.textContent = isRun ? '⏹️ Matikan Remote Layar' : '🖥️ Aktifkan Remote Layar';
-                toggleRemoteScreenBtn.classList.toggle('remote-start-btn', !isRun);
-                toggleRemoteScreenBtn.classList.toggle('remote-stop-btn', isRun);
+                remoteAccessStatusEl.classList.remove('hidden');
+                if (adbWifiOn) {
+                    remoteAccessStatusEl.className = 'remote-host-status is-ok';
+                    remoteAccessStatusEl.textContent = canAutoDebug
+                        ? '🟢 Debug Nirkabel Aktif · Auto-ON setelah restart'
+                        : '🟢 Debug Nirkabel Aktif (Reset saat restart — izinkan Auto-ON via USB 1x)';
+                } else {
+                    remoteAccessStatusEl.className = 'remote-host-status is-warn';
+                    remoteAccessStatusEl.textContent = accOn
+                        ? '🟠 Debug Nirkabel Mati (Fallback Sentuh Aktif — klik ⚡ Debug Nirkabel)'
+                        : '🟠 Debug Nirkabel Mati — Klik ⚡ Debug Nirkabel lalu aktifkan';
+                }
             }
         } catch (_) {}
     }
 
-    if (toggleRemoteScreenBtn) {
-        toggleRemoteScreenBtn.addEventListener('click', () => {
+    if (openDevDebugBtn) {
+        openDevDebugBtn.addEventListener('click', () => {
             const bridge = getAndroidBridge();
-            if (!bridge || typeof bridge.getScreenRemoteStatusJson !== 'function') return;
-            try {
-                const st = JSON.parse(bridge.getScreenRemoteStatusJson() || '{}');
-                if (st.running && typeof bridge.stopScreenRemote === 'function') {
-                    bridge.stopScreenRemote();
-                } else if (typeof bridge.startScreenRemote === 'function') {
-                    bridge.startScreenRemote();
-                }
-            } catch (_) {}
-        });
-    }
-
-    if (openAccessibilityBtn) {
-        openAccessibilityBtn.addEventListener('click', () => {
-            const bridge = getAndroidBridge();
-            if (bridge && typeof bridge.openAccessibilitySettings === 'function') {
-                bridge.openAccessibilitySettings();
+            if (bridge && typeof bridge.openDeveloperSettings === 'function') {
+                bridge.openDeveloperSettings();
             }
         });
     }
@@ -2877,6 +3020,183 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
     window.onSamdexRemoteStatusChanged = () => {
         refreshRemoteHostCard();
     };
+
+    // ==========================================
+    // MODE RAMADHAN: SCANNER USB + STRUK SETORAN
+    // ==========================================
+    const ramadhanScanInFlight = new Set();
+    const RAMADHAN_SCANNER_READY_TEXT = '🟢 Siap terima scan USB kapan saja (termasuk saat Slideshow jalan)';
+    let ramadhanBannerTimer = null;
+
+    function showRamadhanScanBanner(message, isWarn = false, durationMs = 4500) {
+        const el = document.getElementById('ramadhanScanBanner');
+        const statusEl = document.getElementById('ramadhanScannerStatus');
+        if (statusEl) {
+            statusEl.textContent = isWarn ? `🔴 ${message}` : `🟢 ${message}`;
+            statusEl.classList.toggle('is-offline', isWarn);
+        }
+        if (!el) return;
+        el.textContent = message;
+        el.classList.toggle('is-warn', Boolean(isWarn));
+        el.classList.remove('hidden');
+        if (ramadhanBannerTimer) clearTimeout(ramadhanBannerTimer);
+        if (durationMs > 0) {
+            ramadhanBannerTimer = setTimeout(() => {
+                el.classList.add('hidden');
+                if (statusEl) {
+                    statusEl.textContent = RAMADHAN_SCANNER_READY_TEXT;
+                    statusEl.classList.remove('is-offline');
+                }
+            }, durationMs);
+        }
+    }
+
+    function normalizeScannedRamadhanQr(rawText) {
+        const cleaned = String(rawText || '')
+            .replace(/[\x00-\x1f\x7f\s]+/g, '')
+            .replace(/;/g, ':')
+            .trim();
+        const m = cleaned.match(/(?:^|[^a-zA-Z0-9])rmd1:([a-zA-Z0-9_-]{6,64}):([a-fA-F0-9]{8,64})$/i);
+        if (!m) return '';
+        return `RMD1:${m[1].toLowerCase()}:${m[2].toLowerCase()}`;
+    }
+
+    function buildRamadhanReceiptText(dep) {
+        const s = receiptSettingsState;
+        const ts = Number(dep?.settledAtMs || Date.now());
+        const tanggal = `${formatDateId(dep?.dateKey || ts)} ${formatWibTime(ts)}`;
+        const kasir = dep?.staffName || dep?.username || '-';
+        const sep = receiptLine();
+        const items = Array.isArray(dep?.items) ? dep.items : [];
+        const maxLines = 25;
+        const itemLines = items.slice(0, maxLines).map((it, idx) => {
+            const label = it.method === 'edc' ? 'EDC' : 'Tunai';
+            return receiptSummaryLine(`${idx + 1}. ${label}`, `Rp ${formatRpNumber(it.amount || 0)}`);
+        });
+        if (items.length > maxLines) {
+            itemLines.push(`... +${items.length - maxLines} transaksi lainnya`);
+        }
+
+        const cashTotal = Number(dep?.cashTotal || 0);
+        const edcTotal = Number(dep?.edcTotal || 0);
+        const grandTotal = Number(dep?.grandTotal || (cashTotal + edcTotal));
+
+        return `${receiptHeaderLines(s)}
+${sep}
+     SETORAN MODE RAMADHAN
+${sep}
+${receiptLabel(s.dateLabel)} ${tanggal}
+${receiptLabel(s.cashierLabel)} ${kasir}
+${receiptSummaryLine('ID Setor', String(dep?.depositId || '-').slice(-20))}
+${receiptSummaryLine('Jumlah', `${items.length || Number(dep?.itemCount || 0)} trx`)}
+${sep}
+${itemLines.length ? itemLines.join('\n') : `> ${cleanReceiptLine(dep?.noteSummary || 'Setoran Ramadhan', 'Setoran Ramadhan', 30)}`}
+${sep}
+${cashTotal > 0 ? `${receiptSummaryLine('Tunai', `Rp ${formatRpNumber(cashTotal)}`)}\n` : ''}${edcTotal > 0 ? `${receiptSummaryLine('EDC', `Rp ${formatRpNumber(edcTotal)}`)}\n` : ''}${receiptSummaryLine('TOTAL', `Rp ${formatRpNumber(grandTotal)}`)}
+${sep}
+${receiptSummaryLine('Status', 'SAH / DITERIMA DEX')}
+${receiptFooterLines(s)}${receiptBottomFeed(s)}
+`;
+    }
+
+    async function handleScannedRamadhanQr(rawCode) {
+        const trimmedRaw = String(rawCode || '').trim();
+        if (!trimmedRaw) {
+            showRamadhanScanBanner('Scan atau tempel kode QR RMD1 dulu', false, 2800);
+            return;
+        }
+        const qrCode = normalizeScannedRamadhanQr(trimmedRaw);
+        if (!qrCode) {
+            showRamadhanScanBanner('QR bukan kode Setoran Ramadhan (RMD1)', true, 4000);
+            return;
+        }
+        if (ramadhanScanInFlight.has(qrCode)) return;
+        ramadhanScanInFlight.add(qrCode);
+        showRamadhanScanBanner('Memproses QR Setoran Ramadhan...', false, 8000);
+
+        try {
+            const res = await fetch(`${ROCKY_EDGE_FUNCTION_BASE}/ramadhan-deposit-claim`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    qrCode,
+                    deviceName: 'Samdex Display USB',
+                }),
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data?.ok || !data.deposit) {
+                const msg = data?.error || 'QR Setoran gagal diverifikasi';
+                showRamadhanScanBanner(msg, true, 5500);
+                if (data?.alreadySettled) {
+                    speakGoogleVoice('Peringatan, QR setoran sudah pernah di-scan');
+                }
+                return;
+            }
+
+            const dep = data.deposit;
+            const settledMs = Number(dep.settledAtMs || Date.now());
+            const splitParts = [];
+            if (Number(dep.cashTotal || 0) > 0) splitParts.push(`Tunai Rp ${formatRpNumber(dep.cashTotal)}`);
+            if (Number(dep.edcTotal || 0) > 0) splitParts.push(`EDC Rp ${formatRpNumber(dep.edcTotal)}`);
+            const methodLabel = splitParts.length ? splitParts.join(' + ') : 'Setoran Ramadhan';
+
+            if (isAutoPrintEnabled()) {
+                tryAutoPrintOnce(`print:rmd:${dep.depositId}`, buildRamadhanReceiptText(dep));
+            }
+            showRamadhanScanBanner(`Setoran ${dep.staffName} Rp ${formatRpNumber(dep.grandTotal)} berhasil!`, false, 3500);
+            displayQrisSuccessPopup({
+                methodType: 'ramadhan',
+                methodLabel,
+                orderId: dep.depositId,
+                txId: dep.depositId,
+                amount: dep.grandTotal,
+                cashierName: dep.staffName || dep.username || 'Kasir',
+                note: dep.noteSummary || `${dep.itemCount} transaksi`,
+                timeMs: settledMs,
+                timeStr: formatWibTime(settledMs),
+            });
+            scheduleTargetRefresh(300);
+        } catch (err) {
+            showRamadhanScanBanner(`Koneksi gagal: ${err?.message || err}`, true, 5000);
+        } finally {
+            ramadhanScanInFlight.delete(qrCode);
+        }
+    }
+
+    const ramadhanScannerInput = document.getElementById('ramadhanScannerInput');
+    const ramadhanScannerBtn = document.getElementById('ramadhanScannerBtn');
+    let ramadhanInputAutoTimer = null;
+    if (ramadhanScannerBtn && ramadhanScannerInput) {
+        ramadhanScannerBtn.addEventListener('click', () => {
+            if (ramadhanInputAutoTimer) clearTimeout(ramadhanInputAutoTimer);
+            const val = ramadhanScannerInput.value;
+            ramadhanScannerInput.value = '';
+            handleScannedRamadhanQr(val);
+        });
+        ramadhanScannerInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.keyCode === 13) {
+                e.preventDefault();
+                if (ramadhanInputAutoTimer) clearTimeout(ramadhanInputAutoTimer);
+                const val = ramadhanScannerInput.value;
+                ramadhanScannerInput.value = '';
+                handleScannedRamadhanQr(val);
+            }
+        });
+        ramadhanScannerInput.addEventListener('input', () => {
+            if (ramadhanInputAutoTimer) clearTimeout(ramadhanInputAutoTimer);
+            const rawVal = String(ramadhanScannerInput.value || '').trim();
+            if (/^rmd1[:;][a-zA-Z0-9_-]{6,64}[:;][a-fA-F0-9]{16,64}$/i.test(rawVal)) {
+                ramadhanInputAutoTimer = setTimeout(() => {
+                    const latest = String(ramadhanScannerInput.value || '').trim();
+                    const qr = normalizeScannedRamadhanQr(latest);
+                    if (qr) {
+                        ramadhanScannerInput.value = '';
+                        handleScannedRamadhanQr(qr);
+                    }
+                }, 420);
+            }
+        });
+    }
 
     // Pastikan layar selalu terjaga menyala selama Samdex Display terbuka
     setAndroidKeepScreenOn(true);

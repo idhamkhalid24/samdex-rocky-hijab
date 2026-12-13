@@ -49,7 +49,7 @@ body {
 }
 
 #printerStatusBadge {
-    margin-bottom: 20px;
+    margin-bottom: 10px;
 }
 
 .realtime-status-bar.status-connecting {
@@ -132,6 +132,7 @@ button#startBtn {
     border: none;
     border-radius: 8px;
     cursor: pointer;
+    margin-bottom: 18px;
     transition: background-color 0.3s;
 }
 
@@ -155,7 +156,7 @@ button#resetBtn {
     border-radius: 8px;
     cursor: pointer;
     transition: background-color 0.3s;
-    margin-top: 15px;
+    margin-top: 4px;
 }
 
 button#resetBtn:hover {
@@ -987,4 +988,73 @@ button#resetBtn:hover {
 
 .media-action-btn.remote-stop-btn {
     background: linear-gradient(135deg, #dc2626, #b91c1c);
+}
+
+/* ============================================================
+   MODE RAMADHAN - USB SCANNER & OVERLAY SETORAN
+   ============================================================ */
+.ramadhan-scanner-box {
+    background: #0f2922;
+    border: 1px solid #15803d;
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin: 12px 0;
+}
+.ramadhan-scanner-box label {
+    display: block;
+    font-weight: 700;
+    color: #a7f3d0;
+    margin-bottom: 8px;
+}
+.ramadhan-scan-input-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.ramadhan-scan-input-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #166534;
+    background: #071915;
+    color: #ecfdf5;
+    font-size: 0.9em;
+}
+.ramadhan-scan-input-row button {
+    flex: 0 0 auto;
+    padding: 10px 14px;
+}
+.ramadhan-scan-banner {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 99999;
+    padding: 12px 20px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #ffffff;
+    background: rgba(5, 150, 105, 0.96);
+    border: 2px solid #6ee7b7;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    max-width: min(92vw, 560px);
+    text-align: center;
+    pointer-events: none;
+}
+.ramadhan-scan-banner.is-warn {
+    background: rgba(185, 28, 28, 0.96);
+    border-color: #fca5a5;
+}
+.ramadhan-scan-banner.hidden {
+    display: none !important;
+}
+.qris-dex-overlay.is-ramadhan .qris-dex-badge {
+    background: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+    border-color: rgba(52, 211, 153, 0.45);
+}
+.qris-dex-overlay.is-ramadhan .qris-dex-tag {
+    color: #34d399;
 }
