@@ -346,8 +346,14 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (savedBg) {
-                customBgFile = savedBg;
-                bgStatus.innerText = `✔️ Tersimpan: ${customBgFile.name}`;
+                if (savedBg && savedBg.buffer) {
+                    customBgFile = new File([savedBg.buffer], savedBg.name || 'pengisi', { type: savedBg.type || '' });
+                } else if (savedBg && savedBg.blob instanceof Blob) {
+                    customBgFile = new File([savedBg.blob], savedBg.name || 'pengisi', { type: savedBg.type || savedBg.blob.type || '' });
+                } else {
+                    customBgFile = savedBg;
+                }
+                bgStatus.innerText = `✔️ Tersimpan: ${customBgFile.name || 'file pengisi'}`;
             }
 
             if (savedDur) durationInput.value = savedDur;
@@ -427,11 +433,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    bgInput.addEventListener('change', (e) => {
+    bgInput.addEventListener('change', async (e) => {
         if (e.target.files.length > 0) {
             customBgFile = e.target.files[0];
-            saveToDB('bgFile', customBgFile);
             bgStatus.innerText = `✔️ Terpilih: ${customBgFile.name}`;
+            try {
+                const buffer = await customBgFile.arrayBuffer();
+                saveToDB('bgFile', { buffer, name: customBgFile.name, type: customBgFile.type });
+            } catch (err) {
+                console.log('Gagal simpan pengisi:', err);
+            }
         }
     });
 
@@ -545,7 +556,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (customBgFile) {
             const bgUrl = URL.createObjectURL(customBgFile);
-            const isVideo = customBgFile.type.startsWith('video/');
+            const bgName = String(customBgFile.name || '').toLowerCase();
+            const bgType = String(customBgFile.type || '');
+            const isVideo = bgType.startsWith('video/') || /\.(mp4|webm|mov|mkv|3gp)$/.test(bgName) || (!bgType && !/\.(jpg|jpeg|png|gif|webp)$/.test(bgName));
 
             bgLeftContainer.classList.remove('hidden');
             bgRightContainer.classList.remove('hidden');
@@ -559,8 +572,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 bgLeftVid.classList.remove('hidden');
                 bgRightVid.classList.remove('hidden');
 
-                bgLeftVid.play().catch(err => console.log("Bg left play block:", err));
-                bgRightVid.play().catch(err => console.log("Bg right play block:", err));
+                [bgLeftVid, bgRightVid].forEach((v) => {
+                    v.muted = true;
+                    v.loop = true;
+                    v.playsInline = true;
+                    v.preload = 'auto';
+                    const tryPlay = () => v.play().catch(err => console.log("Bg play block:", err));
+                    v.oncanplay = tryPlay;
+                    v.load();
+                    tryPlay();
+                });
             } else {
                 bgLeftVid.classList.add('hidden');
                 bgRightVid.classList.add('hidden');
@@ -602,7 +623,7 @@ document.addEventListener('DOMContentLoaded', () => {
             pauseBtn.innerText = '▶️ Play';
 
             if (audioFilesList.length > 0) bgAudio.pause();
-            if (customBgFile && customBgFile.type.startsWith('video/')) {
+            if (customBgFile && (String(customBgFile.type || '').startsWith('video/') || /\.(mp4|webm|mov|mkv|3gp)$/i.test(String(customBgFile.name || '')))) {
                 bgLeftVid.pause();
                 bgRightVid.pause();
             }
@@ -616,7 +637,7 @@ document.addEventListener('DOMContentLoaded', () => {
             pauseBtn.innerText = '⏸ Pause';
 
             if (audioFilesList.length > 0) bgAudio.play();
-            if (customBgFile && customBgFile.type.startsWith('video/')) {
+            if (customBgFile && (String(customBgFile.type || '').startsWith('video/') || /\.(mp4|webm|mov|mkv|3gp)$/i.test(String(customBgFile.name || '')))) {
                 bgLeftVid.play();
                 bgRightVid.play();
             }
