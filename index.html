@@ -100,6 +100,7 @@
             <button id="testPrintBtn" type="button" class="test-print-sample-btn">🧾 Tes Cetak Struk</button>
         </div>
         <button id="testAdminStatusBtn" type="button" class="test-status-btn">📢 Tes Pesan Dari Markas (30 dtk)</button>
+        <button id="testWeatherAlertBtn" type="button" class="test-weather-btn">⛈️ Tes Peringatan Cuaca (60 dtk + Voice)</button>
     </div>
 
     <!-- Area Slideshow (Sistem Flexbox) -->
@@ -205,6 +206,30 @@
             <div id="adminStatusMeta" class="admin-status-meta">Pesan dari Admin</div>
             <div class="qris-dex-timer-bar">
                 <div id="adminStatusProgress" class="admin-status-progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Overlay Peringatan Cuaca Ekstrem di Layar DeX (Auto Hilang 1 Menit + Google Voice) -->
+    <div id="weatherAlertOverlay" class="weather-alert-overlay hidden">
+        <div id="weatherAlertModal" class="weather-alert-modal is-medium">
+            <button id="weatherAlertCloseBtn" class="qris-dex-close" type="button" aria-label="Tutup">×</button>
+            <div class="weather-alert-badge">
+                <svg viewBox="0 0 24 24" class="weather-alert-icon" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+            </div>
+            <div class="weather-alert-tag-row">
+                <span class="weather-alert-tag">PERINGATAN CUACA EKSTREM</span>
+                <span id="weatherAlertTiming" class="weather-alert-timing">Waspada</span>
+            </div>
+            <div id="weatherAlertTitle" class="weather-alert-title">-</div>
+            <div id="weatherAlertDetail" class="weather-alert-detail">-</div>
+            <div id="weatherAlertMeta" class="weather-alert-meta">BMKG • Menutup otomatis dalam 60 dtk</div>
+            <div class="qris-dex-timer-bar">
+                <div id="weatherAlertProgress" class="weather-alert-progress"></div>
             </div>
         </div>
     </div>

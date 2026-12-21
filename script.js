@@ -783,6 +783,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 e.preventDefault();
                 pauseBtn.click();
             } else if (e.key === 'Escape') {
+                const weatherOverlay = document.getElementById('weatherAlertOverlay');
+                if (weatherOverlay && !weatherOverlay.classList.contains('hidden')) {
+                    closeWeatherAlertPopup();
+                    return;
+                }
                 const qrisOverlay = document.getElementById('qrisSuccessOverlay');
                 if (qrisOverlay && !qrisOverlay.classList.contains('hidden')) {
                     closeQrisSuccessPopup();
@@ -1091,6 +1096,15 @@ document.addEventListener('DOMContentLoaded', () => {
     let adminStatusOverlayTimer = null;
     let adminStatusProgressInterval = null;
     let adminStatusSoundTimer = null;
+    const WEATHER_ALERT_DURATION_MS = 60 * 1000;
+    const WEATHER_ALERT_POLL_MS = 5 * 60 * 1000;
+    const WEATHER_ALERT_COOLDOWN_MS = 2 * 60 * 60 * 1000;
+    const WEATHER_ALERT_STORAGE_KEY = 'samdex_weather_alert_last_v1';
+    let weatherAlertOverlayTimer = null;
+    let weatherAlertProgressInterval = null;
+    let weatherAlertVoiceActive = false;
+    let weatherAlertPrevBgVolume = null;
+    let weatherAlertPollInFlight = false;
     let markasAudioFallbackEl = null;
     let cachedTargetSettingsRows = [];
     let cachedActiveTargetUsers = new Set();
@@ -1110,6 +1124,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const qrisCloseBtn = document.getElementById('qrisDexCloseBtn');
     const adminStatusOverlay = document.getElementById('adminStatusOverlay');
     const adminStatusCloseBtn = document.getElementById('adminStatusCloseBtn');
+    const weatherAlertOverlay = document.getElementById('weatherAlertOverlay');
+    const weatherAlertCloseBtn = document.getElementById('weatherAlertCloseBtn');
+    const testWeatherAlertBtn = document.getElementById('testWeatherAlertBtn');
     const dailyTargetBar = document.getElementById('dailyTargetBar');
     const dailyTargetFill = document.getElementById('dailyTargetFill');
     const dailyTargetPercent = document.getElementById('dailyTargetPercent');
@@ -1618,6 +1635,34 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
                 updatedByName: 'Admin',
                 updatedAtMs: Date.now()
             });
+        });
+    }
+
+    if (weatherAlertCloseBtn) {
+        weatherAlertCloseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeWeatherAlertPopup();
+        });
+    }
+
+    if (weatherAlertOverlay) {
+        weatherAlertOverlay.addEventListener('click', (e) => {
+            if (e.target === weatherAlertOverlay) {
+                closeWeatherAlertPopup();
+            }
+        });
+    }
+
+    if (testWeatherAlertBtn) {
+        testWeatherAlertBtn.addEventListener('click', () => {
+            displayWeatherAlertPopup({
+                id: 'test-wx-' + Date.now(),
+                severity: 'high',
+                title: 'Hujan Lebat Disertai Angin Kencang',
+                timing: 'Tes Display',
+                detail: 'Cicurug · angin 42 km/j, curah hujan 18 mm. Amankan barang depan toko.',
+                source: 'Simulasi BMKG'
+            }, { playVoice: true });
         });
     }
 
@@ -2890,6 +2935,159 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         stopMarkasStatusAudio();
     }
 
+    function buildWeatherAlertSpeechText(alert) {
+        const title = String(alert?.title || 'Peringatan Cuaca Ekstrem').replace(/[⚠•·]/g, ' ').replace(/\s+/g, ' ').trim();
+        const detail = String(alert?.detail || 'Waspada cuaca ekstrem di area toko.')
+            .replace(/km\/j/gi, 'kilometer per jam')
+            .replace(/mm\b/gi, 'milimeter')
+            .replace(/°\s*C/gi, 'derajat')
+            .replace(/[⚠•·]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const full = `Peringatan cuaca ekstrem. ${title}. ${detail}`;
+        return full.length > 185 ? full.slice(0, 182).replace(/\s+\S*$/, '') : full;
+    }
+
+    function readLastShownWeatherAlert() {
+        try {
+            const raw = localStorage.getItem(WEATHER_ALERT_STORAGE_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function writeLastShownWeatherAlert(rec) {
+        try {
+            localStorage.setItem(WEATHER_ALERT_STORAGE_KEY, JSON.stringify(rec));
+        } catch (_) {}
+    }
+
+    function displayWeatherAlertPopup(alert, opts = {}) {
+        const overlay = document.getElementById('weatherAlertOverlay');
+        const modalEl = document.getElementById('weatherAlertModal');
+        const timingEl = document.getElementById('weatherAlertTiming');
+        const titleEl = document.getElementById('weatherAlertTitle');
+        const detailEl = document.getElementById('weatherAlertDetail');
+        const metaEl = document.getElementById('weatherAlertMeta');
+        const progressEl = document.getElementById('weatherAlertProgress');
+        if (!overlay || !alert) return;
+
+        const severity = String(alert.severity || 'medium').toLowerCase() === 'high' ? 'high' : 'medium';
+        const titleText = String(alert.title || 'Peringatan Cuaca Ekstrem').trim();
+        const timingText = String(alert.timing || 'Waspada').trim();
+        const detailText = String(alert.detail || 'Waspada cuaca ekstrem di area toko.').trim();
+        const sourceText = String(alert.source || 'BMKG / Open-Meteo').trim();
+        const timeStr = formatWibTime(Date.now());
+
+        if (modalEl) {
+            modalEl.classList.toggle('is-high', severity === 'high');
+            modalEl.classList.toggle('is-medium', severity !== 'high');
+        }
+        if (timingEl) timingEl.textContent = timingText;
+        if (titleEl) titleEl.textContent = titleText;
+        if (detailEl) detailEl.textContent = detailText;
+        if (metaEl) metaEl.textContent = `${sourceText} • ${timeStr} • Menutup otomatis dalam 60 dtk`;
+
+        overlay.classList.remove('hidden');
+
+        if (weatherAlertOverlayTimer) clearTimeout(weatherAlertOverlayTimer);
+        if (weatherAlertProgressInterval) clearInterval(weatherAlertProgressInterval);
+
+        const startTime = Date.now();
+        if (progressEl) {
+            progressEl.style.width = '100%';
+            weatherAlertProgressInterval = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const remainingSec = Math.max(0, Math.ceil((WEATHER_ALERT_DURATION_MS - elapsed) / 1000));
+                const ratio = Math.max(0, 1 - (elapsed / WEATHER_ALERT_DURATION_MS));
+                progressEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+                if (metaEl) metaEl.textContent = `${sourceText} • ${timeStr} • Menutup otomatis dalam ${remainingSec} dtk`;
+                if (elapsed >= WEATHER_ALERT_DURATION_MS) {
+                    clearInterval(weatherAlertProgressInterval);
+                    weatherAlertProgressInterval = null;
+                }
+            }, 100);
+        }
+
+        // Kecilkan musik background sementara supaya Google Voice terdengar jelas di DeX
+        try {
+            if (typeof bgAudio !== 'undefined' && bgAudio && weatherAlertPrevBgVolume === null) {
+                weatherAlertPrevBgVolume = bgAudio.volume;
+                bgAudio.volume = Math.min(bgAudio.volume, 0.15);
+            }
+        } catch (_) {}
+
+        if (opts.playVoice !== false) {
+            const spokenText = buildWeatherAlertSpeechText(alert);
+            weatherAlertVoiceActive = true;
+            speakGoogleVoice(spokenText);
+        }
+
+        weatherAlertOverlayTimer = setTimeout(() => {
+            closeWeatherAlertPopup();
+        }, WEATHER_ALERT_DURATION_MS);
+    }
+
+    function closeWeatherAlertPopup() {
+        const overlay = document.getElementById('weatherAlertOverlay');
+        if (overlay) overlay.classList.add('hidden');
+        if (weatherAlertOverlayTimer) {
+            clearTimeout(weatherAlertOverlayTimer);
+            weatherAlertOverlayTimer = null;
+        }
+        if (weatherAlertProgressInterval) {
+            clearInterval(weatherAlertProgressInterval);
+            weatherAlertProgressInterval = null;
+        }
+        if (weatherAlertVoiceActive) {
+            weatherAlertVoiceActive = false;
+            try {
+                if (currentTtsAudio) {
+                    currentTtsAudio.pause();
+                    currentTtsAudio.currentTime = 0;
+                    currentTtsAudio = null;
+                }
+            } catch (_) {}
+            stopNativeAndroidTts();
+            try {
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            } catch (_) {}
+        }
+        try {
+            if (typeof bgAudio !== 'undefined' && bgAudio && weatherAlertPrevBgVolume !== null) {
+                bgAudio.volume = weatherAlertPrevBgVolume;
+                weatherAlertPrevBgVolume = null;
+            }
+        } catch (_) {}
+    }
+
+    async function pollSamdexWeatherAlert() {
+        if (weatherAlertPollInFlight) return;
+        weatherAlertPollInFlight = true;
+        try {
+            const res = await fetch(`${ROCKY_EDGE_FUNCTION_BASE}/store-info`, { method: 'GET' });
+            if (!res.ok) return;
+            const data = await res.json().catch(() => null);
+            const alert = data?.storeInfo?.weatherAlert;
+            if (!alert || !alert.active || !alert.id) return;
+
+            const todayKey = String(data?.todayKey || '').trim() || new Date().toISOString().slice(0, 10);
+            const cooldownKey = `${todayKey}|${alert.severity || 'medium'}|${alert.title || ''}`;
+            const prev = readLastShownWeatherAlert();
+            const now = Date.now();
+            if (prev && prev.id === alert.id) return;
+            if (prev && prev.cooldownKey === cooldownKey && (now - Number(prev.shownAtMs || 0)) < WEATHER_ALERT_COOLDOWN_MS) return;
+
+            writeLastShownWeatherAlert({ id: alert.id, cooldownKey, shownAtMs: now });
+            displayWeatherAlertPopup(alert, { playVoice: true });
+        } catch (_) {
+            // Silent error agar display slideshow tidak terganggu saat offline sesaat
+        } finally {
+            weatherAlertPollInFlight = false;
+        }
+    }
+
     function playQrisSuccessSfx() {
         try {
             const sfxEl = document.getElementById('qrisSfxAudio');
@@ -3227,5 +3425,9 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
 
     // Mulai dengarkan Realtime Supabase
     initQrisRealtimeListener();
+
+    // Peringatan cuaca ekstrem + Google Voice khusus di Samdex Display (tampil 1 menit)
+    setTimeout(pollSamdexWeatherAlert, 8000);
+    setInterval(pollSamdexWeatherAlert, WEATHER_ALERT_POLL_MS);
 });
 
