@@ -2356,12 +2356,11 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
                     newlyAdded++;
                     changed = true;
 
-                    // Simpan bertahap per item agar langsung aman offline
+                    // Update UI bertahap; penyimpanan IndexedDB dilakukan sekali di akhir batch agar hemat tulis disk
                     const orderedNow = activeRemote
                         .map((m) => existingMap.get(m.botId))
                         .filter(Boolean);
                     botMediaItems = orderedNow;
-                    saveToDB('botMediaItems', botMediaItems);
                     renderMediaManagerUI();
 
                     if (!slideshowArea.classList.contains('hidden')) {
@@ -2607,6 +2606,7 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
         try {
             const googleTtsUrl = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=id&q=' + encodeURIComponent(text);
             const audio = new Audio(googleTtsUrl);
+            try { audio.referrerPolicy = 'no-referrer'; } catch (_) {}
             currentTtsAudio = audio;
 
             audio.onerror = () => {
