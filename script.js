@@ -3429,5 +3429,20 @@ ${receiptFooterLines(s)}${receiptBottomFeed(s)}
     // Peringatan cuaca ekstrem + Google Voice khusus di Samdex Display (tampil 1 menit)
     setTimeout(pollSamdexWeatherAlert, 8000);
     setInterval(pollSamdexWeatherAlert, WEATHER_ALERT_POLL_MS);
+
+    // Service Worker network-first: auto-update dari GitHub saat online & tetap bisa dibuka offline
+    try {
+        if ('serviceWorker' in navigator && location.protocol === 'https:') {
+            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+                .then((reg) => {
+                    const tryUpdate = () => {
+                        if (navigator.onLine) reg.update().catch(() => {});
+                    };
+                    setInterval(tryUpdate, 30 * 60 * 1000);
+                    window.addEventListener('online', tryUpdate);
+                })
+                .catch((err) => console.warn('[DeX SW] Registrasi gagal:', err));
+        }
+    } catch (_) {}
 });
 
